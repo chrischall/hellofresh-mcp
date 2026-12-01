@@ -288,10 +288,11 @@ export function registerSupportTools(server: McpServer, deps: ToolDeps): void {
             'Check with hf_support_read before sending it again; do not repeat it blindly.',
         });
       }
-      if (got.events) c.events = got.events;
-      // The message is verified when the transcript HelloFresh sent back holds it as the user's.
+      // The message is verified only by a NEW user line holding it in the transcript HelloFresh sent
+      // back: an earlier copy (a repeated "yes") or a turn with no transcript proves nothing.
       let at = -1;
-      for (let i = c.events.length - 1; i >= 0; i--) {
+      if (got.events) c.events = got.events;
+      for (let i = got.events ? c.events.length - 1 : -1; i >= before; i--) {
         if (c.events[i].from === 'user' && c.events[i].text?.trim() === text.trim()) {
           at = i;
           break;

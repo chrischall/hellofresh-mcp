@@ -410,6 +410,43 @@ describe('support tools: send outcomes', () => {
     expect(out(await t.call('hf_support_read', { conversation_id: CONV })).events).toHaveLength(1);
   });
 
+  it('a repeated message is verified only by a NEW copy, never by the earlier one', async () => {
+    const yes1 = msg('USER', 'yes', 't2');
+    const bot1 = msg('AGENT', 'Anything else?', 't3');
+    let sends = 0;
+    const t = await setup({
+      chat: (body) => {
+        if (body.clientEvent.type === 'start') return started();
+        sends++;
+        // First send echoes "yes"; the second answers the same transcript without a new copy.
+        return stream({ type: 'state', state: { events: [GREETING, yes1, bot1] } });
+      },
+    });
+    await t.call('hf_support_start', { week: '2026-W49', topic: 'other' });
+    expect(out((await t.twoPhase('hf_support_send', { conversation_id: CONV, text: 'yes' })).result).status).toBe('verified');
+    const { result } = await t.twoPhase('hf_support_send', { conversation_id: CONV, text: 'yes' });
+    expect(sends).toBe(2);
+    expect(out(result)).toMatchObject({ status: 'unverified', replies: [] });
+  });
+
+  it('a stream without a state frame is "unverified" even when the old transcript holds the same text', async () => {
+    let first = true;
+    const t = await setup({
+      chat: (body) => {
+        if (body.clientEvent.type === 'start') return started();
+        if (first) {
+          first = false;
+          return stream({ type: 'state', state: { events: [GREETING, msg('USER', 'yes', 't2')] } });
+        }
+        return stream({ type: 'message', text: 'ok' });
+      },
+    });
+    await t.call('hf_support_start', { week: '2026-W49', topic: 'other' });
+    await t.twoPhase('hf_support_send', { conversation_id: CONV, text: 'yes' });
+    const { result } = await t.twoPhase('hf_support_send', { conversation_id: CONV, text: 'yes' });
+    expect(out(result)).toMatchObject({ status: 'unverified', replies: [] });
+  });
+
   it('no HelloFresh token at send time is an error, never "unknown" — nothing was sent', async () => {
     const t = await setup();
     await t.call('hf_support_start', { week: '2026-W49', topic: 'other' });
