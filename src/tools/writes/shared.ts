@@ -47,6 +47,8 @@ export interface GatedWrite<Shape extends z.ZodRawShape, State> {
   title: string;
   description: string;
   destructive: boolean;
+  /** Whether repeating it changes nothing more (default true: the week/plan writes set a state). */
+  idempotent?: boolean;
   meta: { mint: MintHint };
   input: Shape;
   plan(args: z.infer<z.ZodObject<Shape>>): Promise<{ gate: GateFields; state: State }>;
@@ -58,7 +60,7 @@ export function registerGated<Shape extends z.ZodRawShape, State>(server: McpSer
     def.name,
     {
       description: `${def.description} ${CONFIRM_FLOW_SENTENCE} ${CONFIRM_INJECTION_RULE}`,
-      annotations: toolAnnotations({ title: def.title, readOnly: false, destructive: def.destructive, idempotent: true, openWorld: true }),
+      annotations: toolAnnotations({ title: def.title, readOnly: false, destructive: def.destructive, idempotent: def.idempotent ?? true, openWorld: true }),
       _meta: def.meta,
       inputSchema: z.object({ ...def.input, confirmToken: confirmTokenParam }),
     },

@@ -11,7 +11,10 @@ import type {
   RawModularity,
   RawRatings,
   RawRecipe,
+  RawDeliveryTracking,
   RawSubscription,
+  RawTracking,
+  RawTrackingStatus,
   VoucherInfo,
 } from './types.js';
 
@@ -160,6 +163,93 @@ export function projectDelivery(d: RawDelivery): ProjectedDelivery {
       .filter(([, allowed]) => allowed === true)
       .map(([name]) => name),
     oneOffDaySlots: (d.availableOneOffOptions ?? []).map((o) => ({ handle: o.handle, deliveryDate: o.deliveryDate })),
+  };
+}
+
+// ---- tracking --------------------------------------------------------------------
+
+/** The public id a delivery's HelloFresh tracking link ends in (only a www.hellofresh.com link counts). */
+export function trackingPublicId(t: RawDeliveryTracking | undefined): string | undefined {
+  const m = /^https:\/\/www\.hellofresh\.com\/delivery-tracking\/([0-9a-f-]{8,64})\/?$/i.exec(t?.tracking_link ?? '');
+  return m?.[1];
+}
+
+export interface TrackingStep {
+  status?: string;
+  statusDetail?: string;
+  at?: string;
+  message?: string;
+}
+
+export interface ProjectedTrackingBox {
+  carrier?: string;
+  trackingCode?: string;
+  status?: string;
+  statusDetail?: string;
+  internalStatus?: string;
+  internalStatusDetail?: string;
+  statusMessage?: string;
+  statusAt?: string;
+  estimatedDelivery?: string;
+  carrierTrackingUrl?: string;
+  trackingUrl?: string;
+  deliveryDate?: string;
+  delivered: boolean;
+  /**
+   * The newest event when it is later than `status`: carrier scans (e.g.
+   * `package.droppedOffAtVeho`) land in the history but HelloFresh leaves
+   * `last_status` on its own earlier flag.
+   */
+  latestEvent?: TrackingStep;
+  proofOfDeliveryPhotos?: number;
+  history: TrackingStep[];
+}
+
+const opt = <K extends string, V>(key: K, value: V | null | undefined) =>
+  (value === undefined || value === null || value === '' ? {} : { [key]: value }) as Partial<Record<K, V>>;
+
+const step = (s: RawTrackingStatus): TrackingStep => ({
+  ...opt('status', s.status),
+  ...opt('statusDetail', s.status_detail),
+  ...opt('at', s.datetime),
+  ...opt('message', s.message),
+});
+
+/**
+ * Carrier tracking, allowlisted: carrier, code, live status (HelloFresh's and
+ * its internal one) and the status history. Never the signer's name, the box's
+ * external id, its lane or the proof-of-delivery photo URLs (only their count).
+ */
+export function projectTracking(raw: RawTracking): { boxes: ProjectedTrackingBox[] } {
+  const boxes = (raw.boxes ?? []).filter((b): b is NonNullable<typeof b> => !!b && typeof b === 'object');
+  return {
+    boxes: boxes.map((b) => {
+      const last = b.last_status ?? {};
+      const photos = Array.isArray(b.proof_of_delivery_photo_urls) ? b.proof_of_delivery_photo_urls.length : 0;
+      const history = (b.statuses ?? []).filter((s) => !!s && typeof s === 'object').map(step);
+      const lastAt = Date.parse(last.datetime ?? '');
+      const newer = history
+        .filter((h) => Date.parse(h.at ?? '') > (Number.isNaN(lastAt) ? -Infinity : lastAt))
+        .sort((a, z) => Date.parse(z.at!) - Date.parse(a.at!))[0];
+      return {
+        ...opt('carrier', b.carrier),
+        ...opt('trackingCode', b.tracking_code),
+        ...opt('status', last.status),
+        ...opt('statusDetail', last.status_detail),
+        ...opt('internalStatus', b.internal_status ?? last.internal_status),
+        ...opt('internalStatusDetail', b.internal_status_detail ?? last.internal_status_detail),
+        ...opt('statusMessage', last.message),
+        ...opt('statusAt', last.datetime),
+        ...opt('estimatedDelivery', last.est_delivery_time),
+        ...opt('carrierTrackingUrl', b.carrier_tracking_url ?? b.public_url),
+        ...opt('trackingUrl', b.hf_tracking_url),
+        ...opt('deliveryDate', b.delivery_date),
+        delivered: last.status === 'delivered' || newer?.status === 'delivered',
+        ...(newer ? { latestEvent: newer } : {}),
+        ...(photos > 0 ? { proofOfDeliveryPhotos: photos } : {}),
+        history,
+      };
+    }),
   };
 }
 

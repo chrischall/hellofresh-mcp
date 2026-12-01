@@ -13,6 +13,7 @@ import { registerHealthcheckTool } from './healthcheck.js';
 import { registerPlannerTools } from './planner.js';
 import { registerPromoTools } from './promo.js';
 import { registerReadTools } from './reads.js';
+import { registerSupportTools, type SupportDeps } from './support.js';
 import { registerWriteTools } from './writes/index.js';
 
 /** The dependencies every registrar receives (built once, outside the registrars). */
@@ -30,6 +31,8 @@ export interface ToolDeps {
   sleep?: (ms: number) => Promise<void>;
   /** The planner profiles (loaded once, on first use). Defaults to a store over the env / profiles file / built-ins. */
   profiles?: () => LoadedProfiles;
+  /** The support chat's transport and token. Defaults to Sierra over `fetchImpl` with the session's token. */
+  support?: SupportDeps;
 }
 
 export type ToolRegistrar = (server: McpServer, deps: ToolDeps) => void;
@@ -42,4 +45,5 @@ export const TOOL_REGISTRARS: readonly ToolRegistrar[] = [
   registerCookingTools,
   registerFavoriteTools,
   registerPromoTools,
+  registerSupportTools,
 ];

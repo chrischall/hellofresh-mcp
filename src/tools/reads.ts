@@ -10,6 +10,8 @@ import { mapWithConcurrency, minifiedResult, resolveView, todayIso, toolAnnotati
 import {
   parseSku,
   projectDelivery,
+  projectTracking,
+  trackingPublicId,
   projectSubscription,
   type ProjectedDelivery,
   type ProjectedMeal,
@@ -17,7 +19,7 @@ import {
   type SelectedMeal,
 } from '../normalize.js';
 import { isoWeekOf, shiftWeek } from '../weeks.js';
-import type { RawSubscription } from '../types.js';
+import type { RawDelivery, RawSubscription } from '../types.js';
 import { LOOKUP, foodMeta } from './hints.js';
 import {
   HF_VIEWS,
@@ -142,6 +144,26 @@ function applyFilters(meals: ProjectedMeal[], f: MenuFilters): Filtered[] {
 
 export function registerReadTools(server: McpServer, deps: ToolDeps): void {
   const { client } = deps;
+
+  /**
+   * The box's carrier tracking, best effort: none before the box is labelled
+   * (no HelloFresh tracking link yet); a failed read keeps the delivery's own
+   * code and link and says why.
+   */
+  const readTracking = async (raw: RawDelivery, full: boolean): Promise<Record<string, unknown>> => {
+    const publicId = trackingPublicId(raw.tracking);
+    if (!publicId) return {};
+    const read = await attempt(async () => projectTracking(await client.getTracking(publicId)));
+    if (!read.ok || read.value.boxes.length === 0) {
+      return {
+        tracking: { trackingCode: raw.tracking?.tracking_code || undefined, trackingUrl: raw.tracking?.tracking_link },
+        trackingError: read.ok ? 'HelloFresh returned no tracked box for this delivery.' : read.reason,
+      };
+    }
+    const [first, ...more] = read.value.boxes;
+    const shape = (b: typeof first) => (full ? b : { ...b, history: undefined });
+    return { tracking: shape(first), ...(more.length > 0 ? { moreBoxes: more.map(shape) } : {}) };
+  };
   const now = deps.now ?? Date.now;
 
   server.registerTool(
@@ -273,9 +295,10 @@ export function registerReadTools(server: McpServer, deps: ToolDeps): void {
     {
       description:
         'Read one HelloFresh delivery week: delivery date and slot, meal-pick cutoff, status, box size, the meals ' +
-        'currently picked (with any premium upcharge), allowed actions, alternative delivery days, and the box price ' +
+        'currently picked (with any premium upcharge), allowed actions, alternative delivery days, the box price ' +
         '— HelloFresh’s own checkout total plus the picked meals’ premium upcharge, or a labelled local estimate ' +
-        'when that cannot be read.',
+        'when that cannot be read — and, once the box is labelled, its carrier tracking: carrier, tracking code, ' +
+        'live status (e.g. delayed / shortage, delivered) and, in the full view, the status history.',
       annotations: readOnly('HelloFresh: get delivery'),
       _meta: LOOKUP,
       inputSchema: z.object({
@@ -296,10 +319,12 @@ export function registerReadTools(server: McpServer, deps: ToolDeps): void {
     },
     async ({ week, box_number, next_box_number, view }) => {
       const account = await loadAccount(client);
-      const delivery = projectDelivery(await client.getDelivery(account.subscriptionId, week));
+      const raw = await client.getDelivery(account.subscriptionId, week);
+      const delivery = projectDelivery(raw);
       const menu = delivery.status === 'skipped' ? undefined : await attempt(() => readMenu(client, account, delivery, week));
       const selected = menu?.ok ? menu.value.selected : undefined;
       const full = resolveView(view, HF_VIEWS) === 'full';
+      const tracking = await readTracking(raw, full);
 
       let boxNumberNote: string | undefined;
       // The upcoming list is read only when the estimate needs a derived box number.
@@ -327,6 +352,7 @@ export function registerReadTools(server: McpServer, deps: ToolDeps): void {
         ...(menu && !menu.ok ? { selectionError: menu.reason } : {}),
         ...(price ? { price } : {}),
         ...(boxNumberNote ? { boxNumberNote } : {}),
+        ...tracking,
       });
     },
   );

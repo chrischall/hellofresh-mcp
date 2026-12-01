@@ -49,6 +49,7 @@ import type {
   RawFavorites,
   RawRatings,
   RawSubscription,
+  RawTracking,
 } from './types.js';
 
 export const API_BASE = `${WEB_ORIGIN}/gw`;
@@ -220,6 +221,13 @@ export class HelloFreshClient {
   getDelivery(subscriptionId: string, week: string): Promise<RawDelivery> {
     return this.request('GET', apiPath`/api/subscriptions/${subscriptionId}/delivery_dates/${week}`, {
       route: `/api/subscriptions/{id}/delivery_dates/${week}`,
+    });
+  }
+
+  /** A box's carrier tracking, by the public id at the end of the delivery's `tracking.tracking_link`. */
+  getTracking(publicId: string): Promise<RawTracking> {
+    return this.request('GET', apiPath`/scm/tracking-ids/track/public-id/${publicId}`, {
+      route: '/scm/tracking-ids/track/public-id/{id}',
     });
   }
 

@@ -160,7 +160,7 @@ Read tools take `view: compact | full` (default `compact`). A box `price` with `
 | `hf_healthcheck` | Check the ContextMint Bridge link, the HelloFresh session token and a subscriptions probe (status only). |
 | `hf_get_subscription` | The subscription: box size, price, preset, delivery slot and frequency, next delivery and cutoff, voucher. Never name, email, address or payment. |
 | `hf_list_deliveries` | Upcoming delivery weeks: dates, cutoff, status, box size and each running week's box price (HelloFresh's checkout total + premiums, or a labelled estimate). `view: "brief"` gives one line per week. |
-| `hf_get_delivery` | One delivery week: dates, status, box size, current meal picks, allowed actions, alternative days, and the box price (HelloFresh's checkout total + premiums, or a labelled estimate). |
+| `hf_get_delivery` | One delivery week: dates, status, box size, current meal picks, allowed actions, alternative days, the box price (HelloFresh's checkout total + premiums, or a labelled estimate) and, once the box is labelled, its carrier tracking — carrier, tracking code, live status (e.g. `delayed` / `shortage`) and, in `view: "full"`, the status history. |
 | `hf_get_menu` | A week's menu at its box size, with `seafood_only`, `kid_friendly`, `max_minutes`, `max_premium_per_serving` and `selected_only` filters and protein swaps. |
 | `hf_list_box_sizes` | The box sizes (meals × people) the subscription can switch to, the current one marked. |
 | `hf_recent_picks` | Meals picked in recent weeks (best effort; unreadable weeks are named, weeks before the first delivery are `no_box`), to avoid repeating a recipe. |
@@ -183,6 +183,9 @@ Read tools take `view: compact | full` (default `compact`). A box `price` with `
 | `hf_list_ratings` | Your own recipe ratings (v2 and/or the 5-star v3 scale); give a week to name them. Parsed defensively — the item shape isn't observed live yet, so unreadable items are skipped and counted. The planner never suggests a recipe you rated 2 or lower. |
 | `hf_favorite_recipe` | Favourite a recipe from a week's menu by index (a protein swap favourites its own recipe). Confirm-gated, verified by re-reading the favourites. Undo with `hf_unfavorite_recipe`. |
 | `hf_unfavorite_recipe` | Remove a recipe on a week's menu from your favourites. Confirm-gated, verified. Undo with `hf_favorite_recipe`. |
+| `hf_support_start` | Open a chat with HelloFresh customer support about a delivery week — the website's own chat, an AI assistant (FreshBot) that can hand over to a person. Sends no message: returns the greeting, the week's date, box size and tracking, and a drafted first message. |
+| `hf_support_send` | Send one message in that chat. Confirm-gated: the preview shows the exact text. Verified against the transcript HelloFresh streams back; returns the reply. A dropped connection answers `status: "unknown"` (check with `hf_support_read` before resending). |
+| `hf_support_read` | The chat so far, each event labelled `user` / `bot` / `human_agent` (with hand-over, queue and end events); `since` for only newer events; `wait_seconds` waits for a person's reply. Replies are framed as untrusted third-party content. |
 
 ## Limits
 

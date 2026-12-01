@@ -966,3 +966,83 @@ describe('boxNumbering', () => {
     });
   });
 });
+
+describe('hf_get_delivery: carrier tracking', () => {
+  const PUBLIC_ID = '00000000-0000-4000-8000-000000000001';
+  const tracked = { ...W49, tracking: { tracking_id: '', tracking_link: `https://www.hellofresh.com/delivery-tracking/${PUBLIC_ID}`, tracking_code: 'HF00000000000000', tracking_link_type: 'hf' } };
+  const TRACKING = {
+    boxes: [
+      {
+        carrier: 'VEHO',
+        tracking_code: 'HF00000000000000',
+        signed_by: 'A Person',
+        carrier_tracking_url: 'https://track.example/HF00000000000000',
+        hf_tracking_url: `https://www.hellofresh.com/delivery-tracking/${PUBLIC_ID}`,
+        internal_status: 'exception',
+        internal_status_detail: 'missing',
+        last_status: { status: 'delayed', status_detail: 'shortage', datetime: '2026-11-30T19:00:00Z', message: 'still in shipped status' },
+        statuses: [
+          { status: 'delayed', status_detail: 'shortage', datetime: '2026-11-30T19:00:00Z', message: 'still in shipped status' },
+          { status: 'pre_transit', status_detail: 'label_created', datetime: '2026-11-27T16:37:06Z', message: 'package created' },
+        ],
+      },
+    ],
+  };
+  const DELIVERY_ROUTE: Route = [/\/delivery_dates\/2026-W49$/, tracked];
+  const TRACK_ROUTE: Route = [/\/scm\/tracking-ids\/track\/public-id\/[0-9a-f-]+$/, TRACKING];
+
+  it('compact: carrier, code, live status and when — no history, never the signer', async () => {
+    const { result, urls } = await call('hf_get_delivery', { week: '2026-W49' }, [DELIVERY_ROUTE, TRACK_ROUTE]);
+    expect(paths(urls)).toContain(`/gw/scm/tracking-ids/track/public-id/${PUBLIC_ID}`);
+    const out = parseToolResult<Any>(result);
+    expect(out.tracking).toEqual({
+      carrier: 'VEHO',
+      trackingCode: 'HF00000000000000',
+      status: 'delayed',
+      statusDetail: 'shortage',
+      internalStatus: 'exception',
+      internalStatusDetail: 'missing',
+      statusMessage: 'still in shipped status',
+      statusAt: '2026-11-30T19:00:00Z',
+      delivered: false,
+      carrierTrackingUrl: 'https://track.example/HF00000000000000',
+      trackingUrl: `https://www.hellofresh.com/delivery-tracking/${PUBLIC_ID}`,
+    });
+    expect(JSON.stringify(out)).not.toContain('A Person');
+  });
+
+  it('full: adds the status history', async () => {
+    const { result } = await call('hf_get_delivery', { week: '2026-W49', view: 'full' }, [DELIVERY_ROUTE, TRACK_ROUTE]);
+    expect(parseToolResult<Any>(result).tracking.history.map((h: Any) => h.statusDetail)).toEqual(['shortage', 'label_created']);
+  });
+
+  it('a failed tracking read is reported, not fatal; the delivery’s own code still shows', async () => {
+    const { result } = await call('hf_get_delivery', { week: '2026-W49' }, [DELIVERY_ROUTE, [/\/scm\//, () => json({ error: 'boom' }, 500)]]);
+    const out = parseToolResult<Any>(result);
+    expect(out.week).toBe('2026-W49');
+    expect(out.tracking).toEqual({ trackingCode: 'HF00000000000000', trackingUrl: `https://www.hellofresh.com/delivery-tracking/${PUBLIC_ID}` });
+    expect(out.trackingError).toMatch(/500/);
+  });
+
+  it('no tracked box: says so, and an empty code is left out', async () => {
+    const blank = { ...tracked, tracking: { ...tracked.tracking, tracking_code: '' } };
+    const { result } = await call('hf_get_delivery', { week: '2026-W49' }, [[/\/delivery_dates\/2026-W49$/, blank], [/\/scm\//, { boxes: [] }]]);
+    const o = parseToolResult<Any>(result);
+    expect(o.tracking).toEqual({ trackingUrl: `https://www.hellofresh.com/delivery-tracking/${PUBLIC_ID}` });
+    expect(o.trackingError).toMatch(/no tracked box/);
+  });
+
+  it('a split delivery lists the other boxes too', async () => {
+    const two = { boxes: [TRACKING.boxes[0], { ...TRACKING.boxes[0], tracking_code: 'HF00000000000002' }] };
+    const { result } = await call('hf_get_delivery', { week: '2026-W49' }, [DELIVERY_ROUTE, [/\/scm\//, two]]);
+    const o = parseToolResult<Any>(result);
+    expect(o.moreBoxes.map((b: Any) => b.trackingCode)).toEqual(['HF00000000000002']);
+    expect(o.moreBoxes[0].history).toBeUndefined();
+  });
+
+  it('no HelloFresh tracking link (not yet labelled): no tracking read at all', async () => {
+    const { result, urls } = await call('hf_get_delivery', { week: '2026-W49' });
+    expect(paths(urls).some((p) => p.includes('/scm/'))).toBe(false);
+    expect(parseToolResult<Any>(result).tracking).toBeUndefined();
+  });
+});
