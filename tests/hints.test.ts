@@ -37,6 +37,9 @@ const EXPECTED: Record<string, string> = {
   hf_favorite_recipe: 'change',
   hf_unfavorite_recipe: 'change',
   hf_promo_status: 'lookup',
+  hf_support_start: 'send',
+  hf_support_send: 'send',
+  hf_support_read: 'lookup',
 };
 
 type Served = ListedTool & { inputSchema: { properties?: Record<string, { enum?: string[] }> } };
@@ -79,11 +82,11 @@ describe('context-group hints', () => {
     expect(canonical[0].inputSchema.properties?.view?.enum).toContain('brief');
   });
 
-  it('no write is canonical, and every write is a "change"', async () => {
+  it('no write is canonical, and every write is a "change" (or a "send": the support chat)', async () => {
     for (const t of await served()) {
       if (t.annotations?.readOnlyHint !== false) continue;
       expect(t._meta?.mint?.canonical, t.name).toBeUndefined();
-      expect(t._meta?.mint?.intent, t.name).toBe('change');
+      expect(t._meta?.mint?.intent, t.name).toBe(t.name.startsWith('hf_support_') ? 'send' : 'change');
     }
   });
 });

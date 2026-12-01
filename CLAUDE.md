@@ -58,6 +58,12 @@ npm run test:coverage  # 100% thresholds, run by CI
   `hf_cooking_plan` / `hf_pantry_check`: a pure recipe projection, cook-order
   ranking and pantry aggregation, and the
   read-only tools (recipe text is third-party: answered as untrusted content).
+- `src/support.ts` + `src/tools/support.ts` — `hf_support_start` / `hf_support_send`
+  (confirm-gated) / `hf_support_read`: HelloFresh's website chat, a third-party
+  Sierra agent on `eu.sierra.chat` (NOT /gw). Its request carries the HelloFresh
+  access token (`memory.secrets.CUSTOMER_JWT`, as the site sends it): never log
+  or return it. Conversations (id + encryption key) live in memory only; the
+  key is never returned. Replies are answered as untrusted content.
 - `src/tools/promo.ts` — `hf_promo_status`: the voucher's boxes used/left and each
   running week's real discount from the calculator (bounded by `PRICE_CONCURRENCY`),
   with warnings. Read-only.
@@ -87,6 +93,8 @@ npm run test:coverage  # 100% thresholds, run by CI
   RATING a recipe: the rate call (`PUT /cfs/{v2|v3}/ratings/recipe/{id}`) is not
   live-verified — it needs a delivered box — so only the ratings LIST is read
   (`hf_list_ratings`, item shape unobserved: parsed defensively). Add the write
-  only after it is verified in docs/HELLOFRESH-API.md.
+  only after it is verified in docs/HELLOFRESH-API.md. Likewise the delivery-issue
+  form (`/contact-page/self-report`): only its categories GET is verified; its
+  submit / credit choice is not, so there is no `hf_report_delivery_issue`.
 - US market only (`country=US`, `locale=en-US`).
 - Tests make no network calls.

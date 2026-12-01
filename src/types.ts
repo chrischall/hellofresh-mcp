@@ -69,6 +69,55 @@ export interface RawDelivery {
   deliveryOption?: { handle?: string; deliveryName?: string; deliveryDay?: string };
   availableOneOffOptions?: Array<{ handle?: string; deliveryDate?: string }>;
   subscriptionId?: string;
+  /** Present once a box is labelled; `tracking_link` ends in the public id `GET /scm/tracking-ids/…` takes. */
+  tracking?: RawDeliveryTracking;
+}
+
+export interface RawDeliveryTracking {
+  tracking_id?: string;
+  tracking_link?: string;
+  tracking_code?: string;
+  tracking_link_type?: string;
+}
+
+/** One tracking status (`last_status` and each `statuses[]` entry). */
+export interface RawTrackingStatus {
+  status?: string;
+  status_detail?: string;
+  internal_status?: string;
+  internal_status_detail?: string;
+  datetime?: string;
+  origin?: string;
+  message?: string;
+  est_delivery_time?: string | null;
+}
+
+/**
+ * `GET /scm/tracking-ids/track/public-id/{publicId}`. Each box also carries
+ * `external_id`, `lane`, `weight` and `signed_by` (a person's name) —
+ * deliberately NOT returned by `projectTracking`.
+ */
+export interface RawTracking {
+  boxes?: Array<{
+    external_id?: string;
+    tracking_id?: string;
+    country?: string;
+    carrier?: string;
+    delivery_date?: string;
+    packing_date?: string | null;
+    tracking_code?: string;
+    weight?: number;
+    lane?: string;
+    signed_by?: string;
+    public_url?: string;
+    carrier_tracking_url?: string;
+    hf_tracking_url?: string;
+    proof_of_delivery_photo_urls?: string[] | null;
+    internal_status?: string;
+    internal_status_detail?: string;
+    last_status?: RawTrackingStatus;
+    statuses?: RawTrackingStatus[];
+  }>;
 }
 
 export interface ListOf<T> {

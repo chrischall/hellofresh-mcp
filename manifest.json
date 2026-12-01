@@ -206,6 +206,18 @@
     {
       "name": "hf_unfavorite_recipe",
       "description": "Remove a recipe from the favourites; confirm-gated and verified."
+    },
+    {
+      "name": "hf_support_start",
+      "description": "Open a HelloFresh support chat (FreshBot AI, a person may take over) about a delivery week; sends no message, returns the greeting, the week's context with tracking, and a draft."
+    },
+    {
+      "name": "hf_support_send",
+      "description": "Send one message in a HelloFresh support chat; confirm-gated (the preview shows the exact text), verified against the returned transcript, replies fenced as untrusted."
+    },
+    {
+      "name": "hf_support_read",
+      "description": "Read a HelloFresh support chat, labelled user / bot / human_agent, optionally waiting for a person's reply; read-only."
     }
   ],
   "compatibility": {

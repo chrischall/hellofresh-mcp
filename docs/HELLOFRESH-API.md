@@ -200,3 +200,73 @@ send (e.g. Salt, Cooking Oil, Black Pepper; often butter, eggs, sugar, flour). A
   read defensively (recipe id + rating fields), and say so.
 - Rate (NOT verified — needs a delivered box; do NOT implement yet): `PUT /gw/cfs/{v2|v3}/ratings/recipe/{recipe.id}?country=us&locale=en-US`
   body `{menu_id, rating, hellofresh_week, comment?, comment_categorisation?}` (v3 when the scale is 5).
+
+## Added 2026-11-30 (live-verified)
+
+### Carrier tracking — `GET /gw/scm/tracking-ids/track/public-id/{publicId}?country=US&locale=en-US` (Node, VERIFIED)
+`publicId` = the UUID at the end of the delivery's `tracking.tracking_link`. Once a box is labelled, the
+delivery (`GET /api/subscriptions/{id}/delivery_dates/{week}`) carries
+`tracking: {tracking_id ('' observed), tracking_link: "https://www.hellofresh.com/delivery-tracking/<publicId>",
+tracking_code: "HF…", tracking_link_type: "hf"}`. The tracking page (`/delivery-tracking/[publicId]`) reads:
+`{boxes: [{external_id, tracking_id, country, carrier ("VEHO"), delivery_date, packing_date, tracking_code,
+weight, lane, signed_by, public_url, carrier_tracking_url, hf_tracking_url, proof_of_delivery_photo_urls (null),
+internal_status, internal_status_detail, last_status: Status, statuses: [Status] (newest first)}]}` with
+`Status = {status, status_detail, internal_status, internal_status_detail, datetime, origin, message, source,
+created_at, updated_at, est_delivery_time, sent, sent_at, processed_at, tracking_id}`.
+Observed (a box that never left the depot): `statuses` = two `pre_transit/label_created` (origin
+`tracking-create-endpoint`) then `delayed/shortage` with internal `exception/missing`, origin `us-dis`, message
+"(box trace scans) box is still in shipped status for more than 6 hours on delivery_date as of 2pm customer local
+time" — the event behind the "Delivery issue with your HelloFresh box" email. Never return `signed_by` (a
+person's name), `external_id`, `lane` or the photo URLs (`projectTracking` counts the photos).
+
+### Delivery-issue form — categories only
+`GET /gw/customer-complaints/users/me/categories?week={week}&country=US&locale=en-US` (in-tab, VERIFIED 200) →
+`{recipe_categories, ingredient_categories, logistics_categories, quick_ingredient_categories,
+quick_recipe_categories}`, each a tree `[{id (uuid), parent_id, depth, name, display_name, compensation_group,
+child_categories?}]`. `logistics_categories` (the "I had delivery issues" funnel,
+`/contact-page/self-report?funnel=logistics&week=…`): `late` → `late_delivery_same_day | _1_day | _2_plus_days`;
+`early` → `early_delivery_same_day | early_delivery_before_scheduled_delivery_day`; `damaged` → `crushed | open |
+wet | punctured`; `driver_did_not_follow_delivery_label_instructions` → `left_in_wrong_place | left_with_neighbour`.
+There is NO "not delivered" category. The SUBMIT call and any credit/refund choice are NOT captured (that files
+a real complaint): no tool wraps this form.
+
+### Support chat (Sierra) — `eu.sierra.chat` (NOT /gw)
+The "Chat now" button on `/contact-us` opens a third-party Sierra agent ("FreshBot", AI; a person can take
+over — `contactCenterConfig.contactCenterEnabled: true`). It is loaded from
+`https://eu.sierra.chat/agent/<agent key>/embed/production`; the agent key
+(`rEVzK9YBnPzNiWEBnPzNic4p0Ya-JWIRjGNmiP8amMI`) is public (in that script URL on every page). API base
+`https://eu.sierra.chat/-/api`. No Cloudflare / Turnstile wall (`turnstileSiteKey` null).
+
+1. **Window token** (Node, VERIFIED): `POST /graphql`, JSON
+   `{query: "query embedChatRefreshWindowTokenQuery($token:String!$userIdentityToken:String$windowId:String){embedBotByToken(token:$token fullscreen:false userIdentityToken:$userIdentityToken windowId:$windowId){__typename ...on EmbedBot{windowToken}...on Node{__isNode:__typename id}}}",
+   variables: {token: <agent key>, userIdentityToken: null, windowId: <client uuid>}}` →
+   `{data: {embedBotByToken: {__typename: "EmbedBot", windowToken: "<54 chars>"}}}`. No HelloFresh credential.
+2. **Chat turn**: `POST /chat`, `content-type: text/plain`, header `x-window-token: <windowToken>`, body
+   `{token: <agent key>, releaseHash: "production", [conversationID, encryptionKey,] clientEvent,
+   userMessageText, memory: {variables: {MARKET_CODE: "US", MARKET_LOCALE: "en-US", CUSTOMER_ID: <customer.uuid>,
+   ENTRY_REASON: "unknown-from_chat_now_button"}, secrets: {CUSTOMER_JWT: <HelloFresh access token>}},
+   locale: "en-US", timeZone: <IANA>, userMessageIndex: 0, windowId}`.
+   - `clientEvent: {type: "start", idempotencyKey: <uuid>}` (no conversation yet) — VERIFIED from Node:
+     200, opens a conversation (sends no user text).
+   - `clientEvent: {type: "message", message: {content: <text>}, idempotencyKey: <uuid>,
+     idempotencyReplayResponse: true}` + `userMessageText: <text>` + the conversation's id and key — VERIFIED
+     in-tab (the site's own send); the same endpoint as `start`, so a Node send is the same call.
+   - `{type: "inactivity", numSeconds: 120, …}` is sent by the widget after 2 min idle; not used.
+   Answer: `text/plain`, a stream of `BOT_CHAT_EVENT_BEGIN<json>BOT_CHAT_EVENT_END` frames: `{conversationID:
+   "audit-…"}`, `{encryptionKey}` (start only), `{type:"state", state:{events:[Event]}}` (full transcript
+   snapshots, repeated), `{type:"message", text, isEndOfMessage?, attachments?}` (streamed reply chunks),
+   `{type:"trace"}`. Response header `x-sierra-turn-id`.
+   `Event` = `{<kind>: {...}, timestamp, eventId, idempotencyKey, tags, …}` where kind is `message: {author:
+   "USER" | "AGENT" (FreshBot) | "HUMAN_AGENT", text, displayName, attachments: [{type:"custom", data:{label,
+   path, type:"deep-link"}}], isProgressIndicator, …}`, or (from the widget bundle, not yet observed live)
+   `agentTransfer: {isSynchronous}`, `humanAgentParticipation: {type: "JOIN" | "LEAVE"}`, `humanAgentTyping`,
+   `queueInfo`, `endConversation`, `requestEndConversation`, `userSurvey`.
+3. **Live poll**: `POST /chat/live/poll`, same headers, body `{token, releaseHash, conversationID,
+   encryptionKey, memory, locale, timeZone, windowId}` (the widget adds `stateCursor`, `lastStreamed`,
+   `queueing`, `enableContactCenter`). VERIFIED with no human agent: holds ~48 s, then `204`. The widget only
+   polls while a transfer is in progress; its answer is `{timestamp, streamEvent: {type:"state", isDelta?,
+   stateCursor?, state:{events}}}` (bundle shape — NOT yet seen live). There is no read-only "get transcript"
+   call for a bot-only conversation: the tools keep the transcript each turn streams back.
+Observed reply (2026-11-30, a box flagged `exception/missing`): FreshBot repeats the tracking status, cannot
+confirm delivery that day, asks to wait out the delivery window ("contact us again" after it), and attaches a
+"Track delivery" deep link — no credit or refund offered at that stage.
