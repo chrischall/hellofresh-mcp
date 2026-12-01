@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.1](https://github.com/chrischall/hellofresh-mcp/compare/v0.5.0...v0.5.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **deps:** Bump cross-spawn from 7.0.6 to 7.1.2 in the security group across 1 directory ([#16](https://github.com/chrischall/hellofresh-mcp/issues/16)) ([e7ac1e9](https://github.com/chrischall/hellofresh-mcp/commit/e7ac1e9c7afe02cd41f7992457a144edda73facc))
+* **support:** verify a sent chat message only by a new transcript line ([#15](https://github.com/chrischall/hellofresh-mcp/issues/15)) ([5e2504b](https://github.com/chrischall/hellofresh-mcp/commit/5e2504b5f253c2688d1475f2104d9937f7669f5c))
+
 ## [0.5.0](https://github.com/chrischall/hellofresh-mcp/compare/v0.4.0...v0.5.0) (2026-12-01)
 
 
