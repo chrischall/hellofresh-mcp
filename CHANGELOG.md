@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0](https://github.com/chrischall/hellofresh-mcp/compare/v0.4.0...v0.5.0) (2026-12-01)
+
+
+### Features
+
+* **support:** chat with HelloFresh support and see carrier tracking ([#13](https://github.com/chrischall/hellofresh-mcp/issues/13)) ([7ee91ee](https://github.com/chrischall/hellofresh-mcp/commit/7ee91eec19dd20b688d60f422df95e770c3fea2d))
+
+
+### Bug Fixes
+
+* **deps:** Bump @chrischall/mcp-utils from 3.8.1 to 3.9.0 in the production-dependencies group ([#10](https://github.com/chrischall/hellofresh-mcp/issues/10)) ([d84b4d4](https://github.com/chrischall/hellofresh-mcp/commit/d84b4d466304a9d8f6182e989b68e7d0aa67e8c2))
+
 ## [0.4.0](https://github.com/chrischall/hellofresh-mcp/compare/v0.3.0...v0.4.0) (2026-11-12)
 
 
