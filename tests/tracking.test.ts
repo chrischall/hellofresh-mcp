@@ -111,6 +111,26 @@ describe('projectTracking', () => {
     expect(JSON.stringify(delivered)).not.toContain('https://p/1');
   });
 
+  it('surfaces a carrier scan newer than last_status (which HelloFresh does not update for it)', () => {
+    const scan = status({ status: 'package.droppedOffAtVeho', datetime: '2026-12-01T05:13:17Z', message: '' });
+    const box = projectTracking({ boxes: [{ ...RAW.boxes![0], statuses: [scan, DELAYED, LABEL] }] }).boxes[0];
+    expect(box).toMatchObject({ status: 'delayed', statusAt: '2026-11-30T19:00:00Z', delivered: false });
+    expect(box.latestEvent).toEqual({ status: 'package.droppedOffAtVeho', at: '2026-12-01T05:13:17Z' });
+    expect(box.history[0]).toEqual({ status: 'package.droppedOffAtVeho', at: '2026-12-01T05:13:17Z' });
+  });
+
+  it('marks delivered from a newer delivered event, and adds no latestEvent when last_status is newest', () => {
+    const done = status({ status: 'delivered', datetime: '2026-12-01T20:00:00Z' });
+    const box = projectTracking({ boxes: [{ last_status: DELAYED, statuses: [DELAYED, done, LABEL] }] }).boxes[0];
+    expect(box).toMatchObject({ delivered: true, latestEvent: { status: 'delivered', at: '2026-12-01T20:00:00Z' } });
+    expect(projectTracking(RAW).boxes[0].latestEvent).toBeUndefined();
+  });
+
+  it('with no last_status, picks the newest dated event whatever the order', () => {
+    const box = projectTracking({ boxes: [{ statuses: [LABEL, DELAYED, { status: 'undated' }] }] }).boxes[0];
+    expect(box.latestEvent).toMatchObject({ status: 'delayed', at: '2026-11-30T19:00:00Z' });
+  });
+
   it('tolerates an empty or odd answer', () => {
     expect(projectTracking({})).toEqual({ boxes: [] });
     expect(projectTracking({ boxes: [null as never, {}] })).toEqual({ boxes: [{ delivered: false, history: [] }] });

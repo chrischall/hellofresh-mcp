@@ -218,6 +218,9 @@ Observed (a box that never left the depot): `statuses` = two `pre_transit/label_
 "(box trace scans) box is still in shipped status for more than 6 hours on delivery_date as of 2pm customer local
 time" — the event behind the "Delivery issue with your HelloFresh box" email. Never return `signed_by` (a
 person's name), `external_id`, `lane` or the photo URLs (`projectTracking` counts the photos).
+Then (12-01, a day late) a carrier scan joined `statuses` at the top: `status: "package.droppedOffAtVeho"`, empty
+`status_detail` — while `last_status` stayed on the `delayed/shortage` flag. So `last_status` is NOT the newest
+event: `projectTracking` reports a later history entry as `latestEvent` (and `delivered` from it).
 
 ### Delivery-issue form — categories only
 `GET /gw/customer-complaints/users/me/categories?week={week}&country=US&locale=en-US` (in-tab, VERIFIED 200) →

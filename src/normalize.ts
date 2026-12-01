@@ -195,6 +195,12 @@ export interface ProjectedTrackingBox {
   trackingUrl?: string;
   deliveryDate?: string;
   delivered: boolean;
+  /**
+   * The newest event when it is later than `status`: carrier scans (e.g.
+   * `package.droppedOffAtVeho`) land in the history but HelloFresh leaves
+   * `last_status` on its own earlier flag.
+   */
+  latestEvent?: TrackingStep;
   proofOfDeliveryPhotos?: number;
   history: TrackingStep[];
 }
@@ -220,6 +226,11 @@ export function projectTracking(raw: RawTracking): { boxes: ProjectedTrackingBox
     boxes: boxes.map((b) => {
       const last = b.last_status ?? {};
       const photos = Array.isArray(b.proof_of_delivery_photo_urls) ? b.proof_of_delivery_photo_urls.length : 0;
+      const history = (b.statuses ?? []).filter((s) => !!s && typeof s === 'object').map(step);
+      const lastAt = Date.parse(last.datetime ?? '');
+      const newer = history
+        .filter((h) => Date.parse(h.at ?? '') > (Number.isNaN(lastAt) ? -Infinity : lastAt))
+        .sort((a, z) => Date.parse(z.at!) - Date.parse(a.at!))[0];
       return {
         ...opt('carrier', b.carrier),
         ...opt('trackingCode', b.tracking_code),
@@ -233,9 +244,10 @@ export function projectTracking(raw: RawTracking): { boxes: ProjectedTrackingBox
         ...opt('carrierTrackingUrl', b.carrier_tracking_url ?? b.public_url),
         ...opt('trackingUrl', b.hf_tracking_url),
         ...opt('deliveryDate', b.delivery_date),
-        delivered: last.status === 'delivered',
+        delivered: last.status === 'delivered' || newer?.status === 'delivered',
+        ...(newer ? { latestEvent: newer } : {}),
         ...(photos > 0 ? { proofOfDeliveryPhotos: photos } : {}),
-        history: (b.statuses ?? []).filter((s) => !!s && typeof s === 'object').map(step),
+        history,
       };
     }),
   };

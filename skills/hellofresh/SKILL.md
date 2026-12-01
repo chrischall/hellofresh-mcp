@@ -42,7 +42,8 @@ means the browser may be signed out: same remedy.
 - `hf_get_delivery` `{week}` — one week in detail: current picks, allowed actions,
   the other delivery days offered that week (`oneOffDaySlots`), the box `price`,
   and once the box is labelled its `tracking` (carrier, code, live `status` /
-  `statusDetail`, e.g. `delayed` / `shortage`; `view: "full"` adds the history).
+  `statusDetail`, e.g. `delayed` / `shortage`, plus `latestEvent` when a newer carrier
+  scan such as `package.droppedOffAtVeho` has landed since; `view: "full"` adds the history).
 - `hf_get_menu` `{week}` — the menu at that week's box size. Filters:
   `seafood_only`, `kid_friendly`, `max_minutes`, `max_premium_per_serving`,
   `selected_only`. Each meal has a menu `index` (what the writes take), its
