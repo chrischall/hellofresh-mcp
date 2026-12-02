@@ -257,6 +257,12 @@ export function projectTracking(raw: RawTracking): { boxes: ProjectedTrackingBox
   };
 }
 
+/** When a delivered box arrived: its newest delivered event, else its status time. Undefined until delivered. */
+export function deliveredAt(box: ProjectedTrackingBox): string | undefined {
+  if (!box.delivered) return undefined;
+  return box.history.find((h) => isDelivered(h.status) && h.at)?.at ?? box.statusAt;
+}
+
 // ---- menu -----------------------------------------------------------------------
 
 export interface ProjectedVariant {

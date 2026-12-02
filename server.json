@@ -24,7 +24,7 @@
         },
         {
           "name": "MCP_USER_TZ",
-          "description": "Your IANA time zone (e.g. America/New_York), used for \"this week\" in hf_recent_picks. Defaults to the system zone.",
+          "description": "Your IANA time zone (e.g. America/New_York), used for \"this week\" in hf_recent_picks and for the day a late box arrived in hf_cooking_plan. Defaults to the system zone.",
           "isRequired": false,
           "format": "string"
         },

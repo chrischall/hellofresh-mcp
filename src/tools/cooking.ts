@@ -11,12 +11,13 @@ import {
   UNTRUSTED_CONTENT_RULE,
   UNTRUSTED_DESCRIPTION_SUFFIX,
   resolveView,
+  todayIso,
   toolAnnotations,
   untrustedResult,
 } from '@chrischall/mcp-utils';
 import { cookOrder, dayFrom, pantryItems, pantryLine, projectRecipe, recipeMinutes } from '../cooking.js';
-import { projectDelivery, projectMenu, type ProjectedMenu } from '../normalize.js';
-import type { RawDeliveryMenu, RawMeal } from '../types.js';
+import { deliveredAt, projectDelivery, projectMenu, projectTracking, trackingPublicId, type ProjectedMenu } from '../normalize.js';
+import type { RawDelivery, RawDeliveryMenu, RawMeal } from '../types.js';
 import { foodMeta } from './hints.js';
 import { HF_VIEWS, attempt, dateOf, hfView, loadAccount, readRawMenu, weekParam } from './shared.js';
 import type { ToolDeps } from './index.js';
@@ -59,6 +60,43 @@ function recipeIdOf(meal: RawMeal | undefined, index: number, week: string): str
 
 export function registerCookingTools(server: McpServer, deps: ToolDeps): void {
   const { client } = deps;
+  const now = deps.now ?? Date.now;
+
+  /**
+   * The day to count cook days from: the scheduled delivery date, unless tracking (read best effort) shows the
+   * box arrived on another day, or is late and still on its way — then the arrival day, or today.
+   */
+  const cookStart = async (raw: RawDelivery, scheduled: string): Promise<{ start: string; arrivedDate?: string; note?: string }> => {
+    const publicId = trackingPublicId(raw.tracking);
+    if (!publicId) return { start: scheduled };
+    const read = await attempt(async () => projectTracking(await client.getTracking(publicId)));
+    if (!read.ok) {
+      return { start: scheduled, note: `Tracking could not be read (${read.reason}), so days count from the scheduled delivery day.` };
+    }
+    const box = read.value.boxes[0];
+    if (!box) return { start: scheduled };
+    // The user's wall-clock date (MCP_USER_TZ, else the system zone): a 7 PM ET delivery is 00:15 UTC next day.
+    const localDate = (at: number) => todayIso({ now: new Date(at) });
+    const at = deliveredAt(box);
+    if (at && !Number.isNaN(Date.parse(at))) {
+      const arrived = localDate(Date.parse(at));
+      if (arrived === scheduled) return { start: scheduled };
+      return {
+        start: arrived,
+        arrivedDate: arrived,
+        note: `The box arrived ${arrived}, not on its scheduled ${scheduled}: days count from the day it arrived.`,
+      };
+    }
+    const today = localDate(now());
+    if (!box.delivered && today > scheduled) {
+      const latest = box.latestEvent?.status ?? box.status ?? 'unknown';
+      return {
+        start: today,
+        note: `The box has not arrived yet (scheduled ${scheduled}; latest tracking: ${latest}), so days count from today: shift them once it arrives.`,
+      };
+    }
+    return { start: scheduled };
+  };
 
   server.registerTool(
     'hf_get_recipe',
@@ -108,7 +146,8 @@ export function registerCookingTools(server: McpServer, deps: ToolDeps): void {
       description:
         'Plan cooking for a HelloFresh delivery week: the picked meals in a recommended cook order, most perishable ' +
         'first (fish, then shellfish, other seafood, poultry, ground meat, whole cuts of beef/pork/lamb, vegetarian ' +
-        'last; ties by shorter total time), each with a suggested day counted from the delivery date, why, total ' +
+        'last; ties by shorter total time), each with a suggested day counted from the delivery date (or, per the ' +
+        'carrier tracking, the day a late box actually arrived), why, total ' +
         'time, a short ingredient list, the pantry staples HelloFresh does not ship (salt, oil…) and the recipe card. ' +
         `${UNTRUSTED_DESCRIPTION_SUFFIX}`,
       annotations: readOnly('HelloFresh: cooking plan'),
@@ -117,7 +156,8 @@ export function registerCookingTools(server: McpServer, deps: ToolDeps): void {
     },
     async ({ week }) => {
       const account = await loadAccount(client);
-      const delivery = projectDelivery(await client.getDelivery(account.subscriptionId, week));
+      const rawDelivery = await client.getDelivery(account.subscriptionId, week);
+      const delivery = projectDelivery(rawDelivery);
       const deliveryDate = dateOf(delivery.deliveryDate);
       const head = { week, ...(deliveryDate ? { deliveryDate } : {}), status: delivery.status };
       if (delivery.status === 'skipped') {
@@ -166,19 +206,25 @@ export function registerCookingTools(server: McpServer, deps: ToolDeps): void {
       );
 
       const ordered = cookOrder(dishes);
+      const timing = deliveryDate ? await cookStart(rawDelivery, deliveryDate) : undefined;
       return fenced({
         ...head,
+        ...(timing?.arrivedDate ? { arrivedDate: timing.arrivedDate } : {}),
         dishes: ordered.map(({ text: _text, category: _category, seafoodKind: _kind, rank, why, ...d }, i) => {
           const tied = ordered.filter((o) => o.rank === rank && o.index !== d.index).map((o) => `#${o.index}`);
           return {
             order: i + 1,
-            ...(deliveryDate ? dayFrom(deliveryDate, i) : {}),
+            ...(timing ? dayFrom(timing.start, i) : {}),
             ...d,
             why: tied.length > 0 ? `${why} Same perishability as ${tied.join(', ')}: shorter total time first.` : why,
           };
         }),
-        ...(deliveryDate
-          ? { dayNote: 'Days count from the delivery day (the most perishable dish that evening); shift them to fit your week.' }
+        ...(timing
+          ? {
+              dayNote:
+                timing.note ??
+                'Days count from the delivery day (the most perishable dish that evening); shift them to fit your week.',
+            }
           : {}),
       });
     },

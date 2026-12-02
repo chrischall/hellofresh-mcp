@@ -55,7 +55,7 @@
     "user_tz": {
       "type": "string",
       "title": "Time zone (optional)",
-      "description": "Optional. Your IANA time zone, for example America/New_York. It decides \"this week\" in hf_recent_picks. Leave blank to use the system zone.",
+      "description": "Optional. Your IANA time zone, for example America/New_York. It decides \"this week\" in hf_recent_picks and the day a late box arrived in hf_cooking_plan. Leave blank to use the system zone.",
       "required": false
     },
     "confirm_mode": {
