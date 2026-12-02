@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.2](https://github.com/chrischall/hellofresh-mcp/compare/v0.5.1...v0.5.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **cooking:** count cook days from the day a late box actually arrived ([#22](https://github.com/chrischall/hellofresh-mcp/issues/22)) ([94383fc](https://github.com/chrischall/hellofresh-mcp/commit/94383fcc05acc4c8ec0a151f375ed83ac572742b))
+* **support:** leave the chat widget's upload settings out of the transcript ([#21](https://github.com/chrischall/hellofresh-mcp/issues/21)) ([c08f230](https://github.com/chrischall/hellofresh-mcp/commit/c08f23053f5fb0014c0c88a3f09a6c7892d80f8c))
+* **tracking:** show a carrier-delivered box as delivered ([#18](https://github.com/chrischall/hellofresh-mcp/issues/18)) ([7ee6c02](https://github.com/chrischall/hellofresh-mcp/commit/7ee6c02dff801b754150a23ca975bf40184cb343))
+
 ## [0.5.1](https://github.com/chrischall/hellofresh-mcp/compare/v0.5.0...v0.5.1) (2026-12-01)
 
 
