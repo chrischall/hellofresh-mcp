@@ -71,7 +71,8 @@ means the browser may be signed out: same remedy.
 - `hf_cooking_plan` `{week}` — the week's picks in cook order, most perishable
   first (fish → shellfish → other seafood → poultry → ground meat → beef/pork/lamb
   → vegetarian; ties by shorter time), each with a suggested day from the
-  delivery date, why, time, key ingredients and `pantry` (the staples to have
+  delivery date — or, per the carrier tracking, from the day a late box
+  arrived (`arrivedDate`), or today while a late box is still on its way — why, time, key ingredients and `pantry` (the staples to have
   on hand).
 - `hf_pantry_check` `{week, view?}` — what to have in the pantry: the staples
   HelloFresh does NOT ship (salt, pepper, oil, often butter/eggs/sugar/flour)

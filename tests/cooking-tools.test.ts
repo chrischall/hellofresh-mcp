@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createTestHarness, parseToolResult, type TestHarness } from '@chrischall/mcp-utils/test';
 import type { CallToolResult } from '@modelcontextprotocol/server';
@@ -80,7 +80,7 @@ afterEach(async () => {
   harness = undefined;
 });
 
-async function call(name: string, args: Record<string, unknown> = {}, routes: Route[] = []) {
+async function call(name: string, args: Record<string, unknown> = {}, routes: Route[] = [], now?: number) {
   const urls: URL[] = [];
   const all = [...routes, ...defaultRoutes()];
   const fetchImpl = (async (input: string) => {
@@ -92,7 +92,7 @@ async function call(name: string, args: Record<string, unknown> = {}, routes: Ro
     return typeof h === 'function' ? (h as Handler)(url) : json(h);
   }) as unknown as typeof fetch;
   const session: ClientSession = { withAuth: (c) => c('tok'), redact: (t) => t };
-  const deps: ToolDeps = { ...offlineDeps(), client: new HelloFreshClient({ session, fetchImpl }) };
+  const deps: ToolDeps = { ...offlineDeps(), client: new HelloFreshClient({ session, fetchImpl }), ...(now !== undefined ? { now: () => now } : {}) };
   await harness?.close();
   harness = await createTestHarness((server) => registerCookingTools(server, deps));
   const result = await harness.callTool(name, args);
@@ -208,6 +208,89 @@ describe('hf_get_recipe', () => {
   it('a menu without meals is the same not-found error', async () => {
     const { result } = await call('hf_get_recipe', { week: '2026-W49', index: 1 }, [[/\/my-deliveries\/menu$/, { week: '2026-W49' }]]);
     expect(result.isError).toBe(true);
+  });
+});
+
+// Synthetic public id; the shapes are the ones seen live for a box delivered a day late (2026-12-01).
+const PUBLIC_ID = '00000000-0000-4000-8000-0000000000aa';
+const TRACKED_W49 = { ...W49, tracking: { tracking_link: `https://www.hellofresh.com/delivery-tracking/${PUBLIC_ID}`, tracking_code: 'HF00000000000000' } };
+const ev = (status: string, datetime: string) => ({ status, status_detail: '', datetime });
+const trackingOf = (statuses: ReturnType<typeof ev>[], internal = 'exception') => ({
+  boxes: [{ carrier: 'VEHO', internal_status: internal, last_status: statuses[0], statuses }],
+});
+const DELAYED = { ...ev('delayed', '2026-11-30T19:00:00Z'), status_detail: 'shortage' };
+const tracked = (tracking: unknown): Route[] => [
+  [/delivery_dates\/2026-W49$/, TRACKED_W49],
+  [/\/scm\/tracking-ids\/track\/public-id\//, tracking],
+];
+
+describe('hf_cooking_plan: when the box actually arrived', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('a box delivered a day late counts cook days from the day it arrived, in the user’s zone', async () => {
+    vi.stubEnv('MCP_USER_TZ', 'America/New_York');
+    const delivered = trackingOf([ev('package.delivered', '2026-12-02T00:15:18Z'), ev('package.pickedUpFromVeho', '2026-12-01T20:06:34Z'), DELAYED], 'delivered');
+    const { result } = await call('hf_cooking_plan', { week: '2026-W49' }, tracked(delivered));
+    const out = parseToolResult<Any>(result);
+    expect(out).toMatchObject({ deliveryDate: '2026-11-30', arrivedDate: '2026-12-01' });
+    expect(out.dishes.map((d: Any) => [d.day, d.date, d.index])).toEqual([
+      ['Tue', '2026-12-01', 71],
+      ['Wed', '2026-12-02', 67],
+    ]);
+    expect(out.dayNote).toMatch(/arrived 2026-12-01.*scheduled 2026-11-30/);
+  });
+
+  it('a late box still in transit starts from today, never a past day, and says so', async () => {
+    vi.stubEnv('MCP_USER_TZ', 'America/New_York');
+    const transit = trackingOf([ev('package.droppedOffAtVeho', '2026-12-01T05:13:17Z'), DELAYED]);
+    const { result } = await call('hf_cooking_plan', { week: '2026-W49' }, tracked(transit), Date.parse('2026-12-01T15:00:00Z'));
+    const out = parseToolResult<Any>(result);
+    expect(out.arrivedDate).toBeUndefined();
+    expect(out.dishes.map((d: Any) => d.date)).toEqual(['2026-12-01', '2026-12-02']);
+    expect(out.dayNote).toMatch(/not arrived.*package\.droppedOffAtVeho.*from today/);
+  });
+
+  it('a box delivered on its date, or not yet due, keeps the scheduled days', async () => {
+    vi.stubEnv('MCP_USER_TZ', 'America/New_York');
+    const onTime = trackingOf([ev('package.delivered', '2026-11-30T22:00:00Z')], 'delivered');
+    const a = parseToolResult<Any>((await call('hf_cooking_plan', { week: '2026-W49' }, tracked(onTime))).result);
+    expect(a.arrivedDate).toBeUndefined();
+    expect(a.dishes[0].date).toBe('2026-11-30');
+    expect(a.dayNote).toMatch(/from the delivery day/);
+
+    const labelled = trackingOf([ev('pre_transit', '2026-11-27T16:37:06Z')]);
+    const b = parseToolResult<Any>((await call('hf_cooking_plan', { week: '2026-W49' }, tracked(labelled), Date.parse('2026-11-28T12:00:00Z'))).result);
+    expect(b.dishes[0].date).toBe('2026-11-30');
+    expect(b.dayNote).toMatch(/from the delivery day/);
+
+    const noBox = parseToolResult<Any>((await call('hf_cooking_plan', { week: '2026-W49' }, tracked({ boxes: [] }))).result);
+    expect(noBox.dishes[0].date).toBe('2026-11-30');
+  });
+
+  it('a box marked delivered with no usable time keeps the scheduled days; an empty history reads as unknown', async () => {
+    vi.stubEnv('MCP_USER_TZ', 'America/New_York');
+    const undated = { boxes: [{ internal_status: 'delivered', last_status: { status: 'package.delivered', datetime: 'not a date' } }] };
+    const a = parseToolResult<Any>((await call('hf_cooking_plan', { week: '2026-W49' }, tracked(undated))).result);
+    expect(a.arrivedDate).toBeUndefined();
+    expect(a.dishes[0].date).toBe('2026-11-30');
+
+    const blank = { boxes: [{ carrier: 'VEHO' }] };
+    const b = parseToolResult<Any>((await call('hf_cooking_plan', { week: '2026-W49' }, tracked(blank), Date.parse('2026-12-01T15:00:00Z'))).result);
+    expect(b.dayNote).toMatch(/latest tracking: unknown/);
+  });
+
+  it('a late box names the newest carrier scan, not HelloFresh’s stale last status', async () => {
+    vi.stubEnv('MCP_USER_TZ', 'America/New_York');
+    const stale = { boxes: [{ last_status: DELAYED, statuses: [ev('package.pickedUpFromVeho', '2026-12-01T20:06:34Z'), DELAYED] }] };
+    const out = parseToolResult<Any>((await call('hf_cooking_plan', { week: '2026-W49' }, tracked(stale), Date.parse('2026-12-01T21:00:00Z'))).result);
+    expect(out.dayNote).toMatch(/latest tracking: package\.pickedUpFromVeho/);
+  });
+
+  it('when tracking cannot be read, the scheduled days stand and the note says why', async () => {
+    const { result } = await call('hf_cooking_plan', { week: '2026-W49' }, tracked(() => json({ error: 'down' }, 500)));
+    const out = parseToolResult<Any>(result);
+    expect(out.dishes[0].date).toBe('2026-11-30');
+    expect(out.dayNote).toMatch(/tracking could not be read/i);
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HelloFreshClient, type ClientSession } from '../src/client.js';
-import { projectTracking, trackingPublicId } from '../src/normalize.js';
+import { deliveredAt, projectTracking, trackingPublicId } from '../src/normalize.js';
 import type { RawTracking, RawTrackingStatus } from '../src/types.js';
 
 // Synthetic values only (no live tracking code, box id or public id).
@@ -144,6 +144,15 @@ describe('projectTracking', () => {
   it('tolerates an empty or odd answer', () => {
     expect(projectTracking({})).toEqual({ boxes: [] });
     expect(projectTracking({ boxes: [null as never, {}] })).toEqual({ boxes: [{ delivered: false, history: [] }] });
+  });
+});
+
+describe('deliveredAt', () => {
+  it('is the newest delivered event, else the status time when only the box says delivered; undefined until delivered', () => {
+    const done = status({ status: 'package.delivered', datetime: '2026-12-02T00:15:18Z' });
+    expect(deliveredAt(projectTracking({ boxes: [{ last_status: done, statuses: [done, DELAYED] }] }).boxes[0])).toBe('2026-12-02T00:15:18Z');
+    expect(deliveredAt(projectTracking({ boxes: [{ internal_status: 'delivered', last_status: DELAYED }] }).boxes[0])).toBe('2026-11-30T19:00:00Z');
+    expect(deliveredAt(projectTracking(RAW).boxes[0])).toBeUndefined();
   });
 });
 
