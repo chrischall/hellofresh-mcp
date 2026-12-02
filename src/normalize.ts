@@ -208,6 +208,9 @@ export interface ProjectedTrackingBox {
 const opt = <K extends string, V>(key: K, value: V | null | undefined) =>
   (value === undefined || value === null || value === '' ? {} : { [key]: value }) as Partial<Record<K, V>>;
 
+/** HelloFresh's own `delivered`, or the carrier scan `package.delivered` (seen live 2026-12-01). */
+const isDelivered = (status: string | undefined) => status === 'delivered' || status === 'package.delivered';
+
 const step = (s: RawTrackingStatus): TrackingStep => ({
   ...opt('status', s.status),
   ...opt('statusDetail', s.status_detail),
@@ -244,7 +247,8 @@ export function projectTracking(raw: RawTracking): { boxes: ProjectedTrackingBox
         ...opt('carrierTrackingUrl', b.carrier_tracking_url ?? b.public_url),
         ...opt('trackingUrl', b.hf_tracking_url),
         ...opt('deliveryDate', b.delivery_date),
-        delivered: last.status === 'delivered' || newer?.status === 'delivered',
+        delivered:
+          b.internal_status === 'delivered' || isDelivered(last.status) || isDelivered(newer?.status),
         ...(newer ? { latestEvent: newer } : {}),
         ...(photos > 0 ? { proofOfDeliveryPhotos: photos } : {}),
         history,
