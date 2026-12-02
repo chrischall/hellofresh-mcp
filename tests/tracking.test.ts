@@ -126,6 +126,16 @@ describe('projectTracking', () => {
     expect(projectTracking(RAW).boxes[0].latestEvent).toBeUndefined();
   });
 
+  it('a carrier `package.delivered` (or internal status delivered) marks the box delivered', () => {
+    const done = status({ status: 'package.delivered', datetime: '2026-12-02T00:15:18Z', message: '' });
+    const live = projectTracking({
+      boxes: [{ internal_status: 'delivered', internal_status_detail: 'delivered', last_status: done, statuses: [done, DELAYED] }],
+    }).boxes[0];
+    expect(live).toMatchObject({ status: 'package.delivered', delivered: true });
+    expect(projectTracking({ boxes: [{ last_status: DELAYED, statuses: [done, DELAYED] }] }).boxes[0].delivered).toBe(true);
+    expect(projectTracking({ boxes: [{ internal_status: 'delivered', last_status: DELAYED }] }).boxes[0].delivered).toBe(true);
+  });
+
   it('with no last_status, picks the newest dated event whatever the order', () => {
     const box = projectTracking({ boxes: [{ statuses: [LABEL, DELAYED, { status: 'undated' }] }] }).boxes[0];
     expect(box.latestEvent).toMatchObject({ status: 'delayed', at: '2026-11-30T19:00:00Z' });

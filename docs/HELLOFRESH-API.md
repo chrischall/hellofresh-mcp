@@ -221,6 +221,11 @@ person's name), `external_id`, `lane` or the photo URLs (`projectTracking` count
 Then (12-01, a day late) a carrier scan joined `statuses` at the top: `status: "package.droppedOffAtVeho"`, empty
 `status_detail` — while `last_status` stayed on the `delayed/shortage` flag. So `last_status` is NOT the newest
 event: `projectTracking` reports a later history entry as `latestEvent` (and `delivered` from it).
+Later scans that day: `package.pickedUpFromVeho` (driver out with it), then `package.delivered` — and on delivery
+`last_status` DID move to `package.delivered`, box `internal_status`/`_detail` became `delivered/delivered`, the
+delivery's own `status` became `DELIVERED`, `est_delivery_time` was the original date and `proof_of_delivery_photo_urls`
+stayed empty. Carrier scans are named `package.<event>` with an empty `status_detail`: `delivered` is true for
+`delivered`, `package.delivered` or a box `internal_status` of `delivered`.
 
 ### Delivery-issue form — categories only
 `GET /gw/customer-complaints/users/me/categories?week={week}&country=US&locale=en-US` (in-tab, VERIFIED 200) →
