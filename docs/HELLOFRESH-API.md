@@ -258,7 +258,8 @@ over — `contactCenterConfig.contactCenterEnabled: true`). It is loaded from
      200, opens a conversation (sends no user text).
    - `clientEvent: {type: "message", message: {content: <text>}, idempotencyKey: <uuid>,
      idempotencyReplayResponse: true}` + `userMessageText: <text>` + the conversation's id and key — VERIFIED
-     in-tab (the site's own send); the same endpoint as `start`, so a Node send is the same call.
+     in-tab (the site's own send) and from Node (2026-12-02, through `hf_support_send`'s confirm gate): 200,
+     the state snapshot holds the user line (so the send reports `verified`) and FreshBot's reply ~3 s later.
    - `{type: "inactivity", numSeconds: 120, …}` is sent by the widget after 2 min idle; not used.
    Answer: `text/plain`, a stream of `BOT_CHAT_EVENT_BEGIN<json>BOT_CHAT_EVENT_END` frames: `{conversationID:
    "audit-…"}`, `{encryptionKey}` (start only), `{type:"state", state:{events:[Event]}}` (full transcript
@@ -269,12 +270,17 @@ over — `contactCenterConfig.contactCenterEnabled: true`). It is loaded from
    path, type:"deep-link"}}], isProgressIndicator, …}`, or (from the widget bundle, not yet observed live)
    `agentTransfer: {isSynchronous}`, `humanAgentParticipation: {type: "JOIN" | "LEAVE"}`, `humanAgentTyping`,
    `queueInfo`, `endConversation`, `requestEndConversation`, `userSurvey`.
+   Also seen live (2026-12-02), right after the user line: `fileUploadConfig: {…}` — widget settings, not a
+   message; dropped from the transcript like `humanAgentTyping`.
 3. **Live poll**: `POST /chat/live/poll`, same headers, body `{token, releaseHash, conversationID,
    encryptionKey, memory, locale, timeZone, windowId}` (the widget adds `stateCursor`, `lastStreamed`,
-   `queueing`, `enableContactCenter`). VERIFIED with no human agent: holds ~48 s, then `204`. The widget only
+   `queueing`, `enableContactCenter`). VERIFIED with no human agent: holds ~48 s, then `204` (a shorter
+   client wait, e.g. `hf_support_read` `wait_seconds: 20`, ends as `polled: "nothing_new"` — verified 2026-12-02). The widget only
    polls while a transfer is in progress; its answer is `{timestamp, streamEvent: {type:"state", isDelta?,
    stateCursor?, state:{events}}}` (bundle shape — NOT yet seen live). There is no read-only "get transcript"
    call for a bot-only conversation: the tools keep the transcript each turn streams back.
 Observed reply (2026-11-30, a box flagged `exception/missing`): FreshBot repeats the tracking status, cannot
 confirm delivery that day, asks to wait out the delivery window ("contact us again" after it), and attaches a
 "Track delivery" deep link — no credit or refund offered at that stage.
+Observed reply (2026-12-02, a message saying the late box arrived and needing nothing): FreshBot apologised for
+the one-day delay and closed it out — no credit offered (none was asked for).

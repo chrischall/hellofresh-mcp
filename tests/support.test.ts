@@ -103,6 +103,10 @@ describe('projectEvents', () => {
     ]);
   });
 
+  it('widget set-up events (fileUploadConfig, seen live after a message) are not part of the transcript', () => {
+    expect(projectEvents([{ fileUploadConfig: { enabled: false }, timestamp: '2026-12-02T16:55:28Z' }])).toEqual([]);
+  });
+
   it('skips malformed events instead of failing', () => {
     expect(projectEvents([null, 'x', 3, { timestamp: 't' }] as unknown[])).toEqual([]);
   });

@@ -103,6 +103,8 @@ function linksOf(attachments: unknown): ChatEvent['links'] {
   return links.length > 0 ? links : undefined;
 }
 
+const UI_ONLY_KINDS = new Set(['humanAgentTyping', 'fileUploadConfig']);
+
 /** The state snapshot's events, projected: who said what and when. Unknown shapes are skipped, never guessed at. */
 export function projectEvents(raw: unknown[]): ChatEvent[] {
   const out: ChatEvent[] = [];
@@ -133,8 +135,9 @@ export function projectEvents(raw: unknown[]): ChatEvent[] {
       out.push({ kind: type === 'JOIN' ? 'agentJoined' : type === 'LEAVE' ? 'agentLeft' : kind, ...base });
       continue;
     }
-    // humanAgentTyping is transient UI state, not part of the record.
-    if (kind === 'humanAgentTyping') continue;
+    // Transient UI state, not part of the record: typing indicators, and the widget's upload
+    // settings (`fileUploadConfig`, streamed after a user message — seen live 2026-12-02).
+    if (UI_ONLY_KINDS.has(kind)) continue;
     const detail = kind === 'queueInfo' ? ev.queueInfo : undefined;
     out.push({ kind, ...base, ...(detail !== undefined ? { detail } : {}) });
   }
