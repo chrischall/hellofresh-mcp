@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/chrischall/hellofresh-mcp/compare/v0.5.2...v0.6.0) (2026-12-03)
+
+
+### Features
+
+* **ratings:** rate a delivered recipe with feedback, and get a recipe by name ([#23](https://github.com/chrischall/hellofresh-mcp/issues/23)) ([6e90c00](https://github.com/chrischall/hellofresh-mcp/commit/6e90c0031f1808530f9a35b385c559e938510c97))
+
 ## [0.5.2](https://github.com/chrischall/hellofresh-mcp/compare/v0.5.1...v0.5.2) (2026-12-02)
 
 
