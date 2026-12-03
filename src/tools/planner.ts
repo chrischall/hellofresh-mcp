@@ -10,7 +10,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { McpToolError, minifiedResult, toolAnnotations } from '@chrischall/mcp-utils';
 import { projectDelivery, type ProjectedDelivery, type ProjectedMenu } from '../normalize.js';
-import { LOW_RATING, suggestMeals, summaryText, type Candidate, type Suggestion } from '../planner.js';
+import { isLowRating, suggestMeals, summaryText, type Candidate, type Suggestion } from '../planner.js';
 import {
   BUILTIN_PROFILES,
   DEFAULT_PROFILES_FILE,
@@ -143,7 +143,7 @@ async function plan(
     favoriteRecipeIds: mine.favoriteRecipeIds,
     ratings: mine.ratings,
   });
-  const lowRated = mine.ratings.filter((r) => r.rating <= LOW_RATING).length;
+  const lowRated = mine.ratings.filter(isLowRating).length;
   return {
     menu,
     suggestion,

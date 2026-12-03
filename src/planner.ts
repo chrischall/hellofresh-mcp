@@ -32,8 +32,16 @@ const DIVERSITY_BONUS = 15;
 const QUICK_MINUTES = 30;
 /** The bonus for a recipe the user favourited. */
 const FAVORITE_BONUS = 25;
-/** A user rating at or below this (either scale) means never suggest the recipe. */
+/** A user rating at or below this many of 5 stars means never suggest the recipe. */
 export const LOW_RATING = 2;
+/** The most each ratings list allows when an item does not say: v3 is 5 stars, v2 is 4 points (5★ reads 4/4). */
+const SCALE_MAX: Record<string, number> = { v2: 4, v3: 5 };
+
+/** Whether a rating is low (≤ LOW_RATING of 5 stars), measured against its own scale. */
+export function isLowRating(r: { rating: number; scale: string; outOf?: number }): boolean {
+  const outOf = r.outOf ?? SCALE_MAX[r.scale] ?? 5;
+  return r.rating > 0 && r.rating / outOf <= LOW_RATING / 5;
+}
 /** Cuisines that do not count as adventurous. */
 const FAMILIAR_CUISINES = new Set(['American', 'Italian', 'Irish', 'British']);
 
@@ -82,7 +90,7 @@ export interface SuggestOptions {
   /** Recipe ids the user favourited: boosted. */
   favoriteRecipeIds?: readonly string[];
   /** The user's own recipe ratings: a rating ≤ LOW_RATING means never suggest it. */
-  ratings?: ReadonlyArray<{ recipeId: string; rating: number; scale: string }>;
+  ratings?: ReadonlyArray<{ recipeId: string; rating: number; scale: string; outOf?: number }>;
 }
 
 export interface Suggestion {
@@ -254,7 +262,7 @@ export function suggestMeals(menu: ProjectedMenu, opts: SuggestOptions): Suggest
   const allowed = (category: string | null) => !categories || categories.has((category ?? '').toLowerCase());
   const favorites = new Set(opts.favoriteRecipeIds ?? []);
   const lowRated = new Map<string, { rating: number; scale: string }>();
-  for (const r of opts.ratings ?? []) if (r.rating <= LOW_RATING && !lowRated.has(r.recipeId)) lowRated.set(r.recipeId, r);
+  for (const r of opts.ratings ?? []) if (isLowRating(r) && !lowRated.has(r.recipeId)) lowRated.set(r.recipeId, r);
 
   const excluded: Exclusion[] = [];
   const eligible: Candidate[] = [];

@@ -39,12 +39,13 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const noContent = () => new Response(null, { status: 204 });
 
-type Handler = (url: URL) => Response | Promise<Response>;
+type Handler = (url: URL, body?: Any) => Response | Promise<Response>;
 type Route = [string, RegExp, Handler | unknown];
 
 interface Sent {
   method: string;
   url: URL;
+  body?: Any;
 }
 
 function baseRoutes(): Route[] {
@@ -71,12 +72,13 @@ async function setup(opts: { routes?: Route[]; after?: Route[] } = {}) {
     const url = new URL(input);
     const method = init?.method ?? 'GET';
     const written = sent.some((s) => s.method !== 'GET');
-    sent.push({ method, url });
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    sent.push({ method, url, ...(body !== undefined ? { body } : {}) });
     const all = [...(written ? (opts.after ?? []) : []), ...(opts.routes ?? []), ...baseRoutes()];
     const hit = all.find(([m, re]) => m === method && re.test(url.pathname));
     if (!hit) return json({ error: 'not found' }, 404);
     const h = hit[2];
-    return typeof h === 'function' ? (h as Handler)(url) : json(h);
+    return typeof h === 'function' ? (h as Handler)(url, body) : json(h);
   }) as unknown as typeof fetch;
   const session: ClientSession = { withAuth: (c) => c('tok'), redact: (t) => t };
   const deps: ToolDeps = { ...offlineDeps(), client: new HelloFreshClient({ session, fetchImpl }) };
@@ -103,10 +105,16 @@ describe('favourite tools: registration', () => {
   it('two reads and two gated, non-destructive writes, all in the food domain', async () => {
     harness = await createTestHarness((server) => registerFavoriteTools(server, offlineDeps()));
     const tools = (await harness.client.listTools()).tools;
-    expect(tools.map((t) => t.name).sort()).toEqual(['hf_favorite_recipe', 'hf_list_favorites', 'hf_list_ratings', 'hf_unfavorite_recipe']);
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      'hf_favorite_recipe',
+      'hf_list_favorites',
+      'hf_list_ratings',
+      'hf_rate_recipe',
+      'hf_unfavorite_recipe',
+    ]);
     for (const t of tools) {
       expect(t.annotations?.openWorldHint, t.name).toBe(true);
-      const write = t.name.endsWith('favorite_recipe');
+      const write = t.name.endsWith('favorite_recipe') || t.name === 'hf_rate_recipe';
       expect(t.annotations?.readOnlyHint, t.name).toBe(!write);
       if (write) {
         expect(t.annotations?.destructiveHint, t.name).toBe(false);
@@ -188,7 +196,7 @@ describe('nameless recipes', () => {
 });
 
 describe('hf_list_ratings', () => {
-  it('reads both scales by default; parses defensively and says so', async () => {
+  it('reads both scales by default; skips what it cannot parse', async () => {
     const t = await setup({
       routes: [
         ['GET', /\/cfs\/v3\/ratings\/recipe$/, { items: [{ object_id: RECIPE_OF(53), rating: 2, hellofresh_week: '2026-W45', customer_uuid: UUID }, { odd: 1 }] }],
@@ -198,12 +206,31 @@ describe('hf_list_ratings', () => {
     const out = outOf(result);
     expect(out.ratings).toEqual([{ recipeId: RECIPE_OF(53), rating: 2, scale: 'v3', week: '2026-W45', menuWeek: '2026-W49', index: 53, name: NAME_OF(53) }]);
     expect(out.skipped).toBe(1);
-    expect(out.note).toMatch(/not yet observed/);
+    expect(out.note).toBeUndefined();
     expect(textOf(result)).not.toContain(UUID);
     expect(t.sent.filter((s) => s.url.pathname.includes('/ratings/')).map((s) => s.url.pathname).sort()).toEqual([
       '/gw/cfs/v2/ratings/recipe',
       '/gw/cfs/v3/ratings/recipe',
     ]);
+  });
+
+  it('the observed item shape: week, the scale’s maximum and the comment; never the customer uuid', async () => {
+    const item = (rating: number, scale: number) => ({
+      id: 'r1', customer_uuid: UUID, customer_country: 'US', object_type: 'recipe', object_id: RECIPE_OF(53), object_uuid: 'u',
+      comment: 'Loved the lemon', created_at: 'c', updated_at: 'u', week: '2026-W49', rating, rating_scale: scale,
+    });
+    const t = await setup({
+      routes: [
+        ['GET', /\/cfs\/v3\/ratings\/recipe$/, { items: [item(5, 5)] }],
+        ['GET', /\/cfs\/v2\/ratings\/recipe$/, { items: [item(4, 4)] }],
+      ],
+    });
+    const result = await t.call('hf_list_ratings', {});
+    expect(outOf(result).ratings).toEqual([
+      { recipeId: RECIPE_OF(53), rating: 4, scale: 'v2', outOf: 4, week: '2026-W49', comment: 'Loved the lemon' },
+      { recipeId: RECIPE_OF(53), rating: 5, scale: 'v3', outOf: 5, week: '2026-W49', comment: 'Loved the lemon' },
+    ]);
+    expect(textOf(result)).not.toContain(UUID);
   });
 
   it('one scale on request; a rating off the week’s menu is listed without a name', async () => {
@@ -314,5 +341,180 @@ describe('hf_unfavorite_recipe', () => {
     expect(r.isError).toBe(true);
     expect(textOf(r)).toMatch(/not one of your favorites/);
     expect(t.writes()).toEqual([]);
+  });
+});
+
+// ---- hf_rate_recipe -------------------------------------------------------------------
+
+const MENU_ID = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+const SHRIMP = RECIPE_OF(67);
+const CHOWDER = RECIPE_OF(71);
+const PAST = {
+  weeks: [
+    {
+      week: '2026-W49',
+      menuId: MENU_ID,
+      meals: [
+        { id: CHOWDER, name: 'Chesapeake Tilapia & Corn Chowder', category: 'Seafood' },
+        { id: SHRIMP, name: 'Pesto Shrimp Linguine with Lemony Panko Topping', category: 'Seafood' },
+      ],
+    },
+  ],
+};
+const LIKES = [
+  [27, 'taste', 'Taste'], [28, 'ingredient-quality', 'Ingredient quality'], [29, 'portion-size', 'Portion size'],
+  [30, 'ease-of-cooking', 'Ease of cooking'], [31, 'value-for-price', 'Value'], [101, 'other', 'Other'],
+] as const;
+const DISLIKES = [...LIKES.slice(0, 5), [32, 'delivery-issues', 'Delivery issues'], [33, 'missing-ingredients', 'Missing ingredients']] as const;
+
+/** A stored rating the PUT really changes, read back the way HelloFresh answers `with-category=true`. */
+function ratingStore(start: { rating?: number; comment?: string; liked?: number[]; disliked?: number[] } = {}, opts: { ignorePut?: boolean } = {}) {
+  const state = { rating: 0, comment: '', liked: [] as number[], disliked: [] as number[], ...start };
+  const read = () =>
+    json({
+      id: 'r', customer_uuid: UUID, customer_country: 'US', object_type: 'recipe', object_id: SHRIMP, object_uuid: 'u',
+      comment: state.comment, week: '2026-W49', rating: state.rating, rating_scale: 5,
+      comment_categorisation: {
+        likes: LIKES.map(([id, slug, label]) => ({ id, slug, localised_value: label, selected: state.liked.includes(id) })),
+        dislikes: DISLIKES.map(([id, slug, label]) => ({ id, slug, localised_value: label, selected: state.disliked.includes(id) })),
+      },
+    });
+  const put = (_url: URL, body: Any) => {
+    if (!opts.ignorePut) {
+      state.rating = body.rating;
+      if ('comment' in body) state.comment = body.comment;
+      if (body.comment_categorisation) {
+        state.liked = body.comment_categorisation.liked;
+        state.disliked = body.comment_categorisation.disliked;
+      }
+    }
+    return noContent();
+  };
+  const routes: Route[] = [
+    ['GET', /\/my-deliveries\/past-deliveries$/, PAST],
+    ['GET', /\/cfs\/v3\/ratings\/recipe\/[0-9a-f]{24}$/, read],
+    ['PUT', /\/cfs\/v3\/ratings\/recipe\/[0-9a-f]{24}$/, put],
+  ];
+  return { state, routes };
+}
+
+describe('hf_rate_recipe', () => {
+  it('stars only: previews before → after, then PUTs the rating with the week’s menu id and verifies', async () => {
+    const store = ratingStore();
+    const t = await setup({ routes: store.routes });
+    const { preview, phase1Writes, out, result } = await t.twoPhase('hf_rate_recipe', { week: '2026-W49', recipe: 'shrimp linguine', rating: 5 });
+    expect(phase1Writes).toBe(0);
+    expect(preview.confirmToken).toBeTruthy();
+    expect(JSON.stringify(preview)).toContain('Pesto Shrimp Linguine');
+    expect(JSON.stringify(preview)).toContain(`/gw/cfs/v3/ratings/recipe/${SHRIMP}`);
+    expect(out).toMatchObject({ status: 'verified', before: { rating: 0 }, after: { rating: 5, outOf: 5 } });
+    const [write] = t.writes();
+    expect(write!.method).toBe('PUT');
+    expect(write!.url.pathname).toBe(`/gw/cfs/v3/ratings/recipe/${SHRIMP}`);
+    expect(Object.fromEntries(write!.url.searchParams)).toEqual({ country: 'US', locale: 'en-US' });
+    expect(write!.body).toEqual({ rating: 5, menu_id: MENU_ID, hellofresh_week: '2026-W49' });
+    expect(textOf(result)).not.toContain(UUID);
+    const past = t.sent.find((s) => s.url.pathname.endsWith('/past-deliveries'))!;
+    expect(past.url.searchParams.get('from')).toBe('2026-W49');
+    expect(past.url.searchParams.get('rating-scale')).toBe('5');
+    const read = t.sent.find((s) => s.method === 'GET' && s.url.pathname.includes('/ratings/recipe/'))!;
+    expect(read.url.searchParams.get('with-category')).toBe('true');
+    expect(read.url.searchParams.get('week')).toBe('2026-W49');
+  });
+
+  it('feedback: category names (slug, label or its start) go out as ids, with the comment, and are verified', async () => {
+    const store = ratingStore();
+    const t = await setup({ routes: store.routes });
+    const { out } = await t.twoPhase('hf_rate_recipe', {
+      week: '2026-W49',
+      recipe: SHRIMP,
+      rating: 4,
+      liked: ['taste', 'Value', 'ingredient quality', 'Taste'], // a repeat counts once
+      disliked: ['portion_size', 'missing'],
+      comment: 'A bit small for two',
+    });
+    expect(t.writes()[0]!.body).toEqual({
+      rating: 4,
+      menu_id: MENU_ID,
+      comment: 'A bit small for two',
+      comment_categorisation: { liked: [27, 31, 28], disliked: [29, 33] },
+      hellofresh_week: '2026-W49',
+    });
+    expect(out).toMatchObject({
+      status: 'verified',
+      after: { rating: 4, comment: 'A bit small for two', liked: ['taste', 'ingredient-quality', 'value-for-price'], disliked: ['portion-size', 'missing-ingredients'] },
+    });
+  });
+
+  it('feedback left out keeps what is there; an empty list or "" clears it', async () => {
+    const keep = ratingStore({ rating: 5, comment: 'old', liked: [27], disliked: [32] });
+    const t = await setup({ routes: keep.routes });
+    await t.twoPhase('hf_rate_recipe', { week: '2026-W49', recipe: 'shrimp', rating: 5, disliked: ['missing ingredients'] });
+    expect(t.writes()[0]!.body.comment).toBe('old');
+    expect(t.writes()[0]!.body.comment_categorisation).toEqual({ liked: [27], disliked: [33] });
+
+    const clear = ratingStore({ rating: 5, comment: 'old', liked: [27] });
+    const c = await setup({ routes: clear.routes });
+    const { out } = await c.twoPhase('hf_rate_recipe', { week: '2026-W49', recipe: 'shrimp', rating: 5, liked: [], comment: '' });
+    expect(c.writes()[0]!.body.comment_categorisation).toEqual({ liked: [], disliked: [] });
+    expect(out).toMatchObject({ status: 'verified', after: { comment: '', liked: [] } });
+  });
+
+  it('an unknown category is refused before anything is sent, naming the choices', async () => {
+    const t = await setup({ routes: ratingStore().routes });
+    const result = await t.call('hf_rate_recipe', { week: '2026-W49', recipe: 'shrimp', rating: 3, disliked: ['too salty'] });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toMatch(/"too salty" is not one of HelloFresh's disliked choices: .*Delivery issues/);
+    expect(t.writes()).toEqual([]);
+  });
+
+  it('a recipe not in the box, or matching two, is refused naming the box’s recipes', async () => {
+    const t = await setup({ routes: ratingStore().routes });
+    const none = await t.call('hf_rate_recipe', { week: '2026-W49', recipe: 'steak', rating: 3 });
+    expect(none.isError).toBe(true);
+    expect(textOf(none)).toMatch(/No recipe matching "steak" came in the 2026-W49 box. It had: Chesapeake.*; Pesto/);
+    const two = await t.call('hf_rate_recipe', { week: '2026-W49', recipe: 'pi', rating: 3 });
+    expect(two.isError).toBe(true);
+    expect(textOf(two)).toMatch(/matches more than one recipe/);
+    expect(t.writes()).toEqual([]);
+  });
+
+  it('a week with no delivered box is refused', async () => {
+    const t = await setup({ routes: [['GET', /\/past-deliveries$/, { weeks: [] }], ...ratingStore().routes] });
+    const result = await t.call('hf_rate_recipe', { week: '2026-W50', recipe: 'shrimp', rating: 3 });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toMatch(/no delivered HelloFresh box for 2026-W50/);
+  });
+
+  it('categories HelloFresh did not list cannot be set', async () => {
+    const bare = () => json({ rating: 0, rating_scale: 5, comment: '' });
+    const t = await setup({ routes: [['GET', /\/ratings\/recipe\/[0-9a-f]{24}$/, bare], ...ratingStore().routes] });
+    const result = await t.call('hf_rate_recipe', { week: '2026-W49', recipe: 'shrimp', rating: 3, liked: ['taste'] });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toMatch(/did not list its liked feedback categories/);
+  });
+
+  it('a re-read that does not match answers unverified', async () => {
+    const t = await setup({ routes: ratingStore({ rating: 2 }, { ignorePut: true }).routes });
+    const { out } = await t.twoPhase('hf_rate_recipe', { week: '2026-W49', recipe: 'shrimp', rating: 5 });
+    expect(out).toMatchObject({ status: 'unverified', before: { rating: 2 }, after: { rating: 2 } });
+    expect(out.warning).toMatch(/does not match/);
+  });
+});
+
+describe('hf_rate_recipe: sparse answers', () => {
+  it('a nameless delivered meal is named by its id; categories without labels resolve by slug', async () => {
+    const NAMELESS = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+    const past = { weeks: [{ week: '2026-W49', menuId: MENU_ID, meals: [{ id: NAMELESS }, { id: SHRIMP, name: 'Pesto Shrimp Linguine' }] }] };
+    const bare = () =>
+      json({ rating: 0, comment: '', comment_categorisation: { likes: [{ id: 27, slug: 'taste' }], dislikes: [{ id: 33, slug: 'missing-ingredients' }] } });
+    const t = await setup({ routes: [['GET', /\/past-deliveries$/, past], ['GET', /\/ratings\/recipe\/[0-9a-f]{24}$/, bare], ['PUT', /\/ratings\/recipe\//, noContent]] });
+    const { preview } = await t.twoPhase('hf_rate_recipe', { week: '2026-W49', recipe: NAMELESS, rating: 4, liked: ['taste'] });
+    expect(JSON.stringify(preview)).toContain(`“${NAMELESS}” (2026-W49)`);
+    expect(t.writes()[0]!.body.comment_categorisation).toEqual({ liked: [27], disliked: [] });
+    const unknown = await t.call('hf_rate_recipe', { week: '2026-W49', recipe: 'shrimp', rating: 4, disliked: ['value'] });
+    expect(textOf(unknown)).toMatch(/choices: missing-ingredients\./);
+    const missing = await t.call('hf_rate_recipe', { week: '2026-W49', recipe: 'steak', rating: 4 });
+    expect(textOf(missing)).toMatch(new RegExp(`It had: ${NAMELESS}; Pesto Shrimp Linguine`));
   });
 });

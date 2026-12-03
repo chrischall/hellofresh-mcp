@@ -9,7 +9,10 @@ import type {
   RawFavorites,
   RawMeal,
   RawModularity,
+  RawPastDeliveries,
+  RawRatingCategory,
   RawRatings,
+  RawRecipeRating,
   RawRecipe,
   RawDeliveryTracking,
   RawSubscription,
@@ -460,15 +463,18 @@ export interface ProjectedRating {
   recipeId: string;
   rating: number;
   scale: RatingScaleName;
+  /** The most the scale allows: 5 on v3, 4 on v2 (the same 5-star rating reads 4/4 there). */
+  outOf?: number;
   week?: string;
+  comment?: string;
 }
 
 /**
- * Recipe ratings, read DEFENSIVELY: the list's item shape has not been observed
- * (docs/HELLOFRESH-API.md "Ratings"). An item counts when it carries the recipe
- * id as `object_id` (the shape of the same service's favourites) and a numeric
- * `rating` (the rate call's body field), plus `hellofresh_week` when present;
- * anything else is skipped and counted, never guessed at.
+ * Recipe ratings (docs/HELLOFRESH-API.md "Ratings", item shape observed 2026-12-03),
+ * still read defensively: an item counts when it carries the recipe id as
+ * `object_id` and a numeric `rating`; anything else is skipped and counted.
+ * Only the recipe id, rating, scale, week and comment are kept (never the
+ * customer uuid).
  */
 export function projectRatings(raw: RawRatings, scale: RatingScaleName): { ratings: ProjectedRating[]; skipped: number } {
   let skipped = 0;
@@ -481,10 +487,68 @@ export function projectRatings(raw: RawRatings, scale: RatingScaleName): { ratin
       skipped++;
       continue;
     }
-    const week = typeof r.hellofresh_week === 'string' ? r.hellofresh_week : undefined;
-    ratings.push({ recipeId, rating, scale, ...(week ? { week } : {}) });
+    const week = typeof r.week === 'string' ? r.week : typeof r.hellofresh_week === 'string' ? r.hellofresh_week : undefined;
+    const outOf = typeof r.rating_scale === 'number' && r.rating_scale > 0 ? r.rating_scale : undefined;
+    const comment = typeof r.comment === 'string' && r.comment ? r.comment : undefined;
+    ratings.push({ recipeId, rating, scale, ...(outOf ? { outOf } : {}), ...(week ? { week } : {}), ...(comment ? { comment } : {}) });
   }
   return { ratings, skipped };
+}
+
+/** A feedback category: its slug (the tools' name for it), label and id (what the write sends). */
+export interface RatingCategory {
+  slug: string;
+  label?: string;
+  id: number;
+}
+
+export interface ProjectedRecipeRating {
+  /** 0 when the recipe is not rated. */
+  rating: number;
+  outOf: number;
+  comment: string;
+  liked: string[];
+  disliked: string[];
+  /** Every category the user can pick, as HelloFresh lists them now. */
+  categories: { liked: RatingCategory[]; disliked: RatingCategory[] };
+  updatedAt?: string;
+}
+
+/** One recipe's 5-star rating read `with-category=true`: the selected feedback by slug, and the choices. */
+export function projectRecipeRating(raw: RawRecipeRating): ProjectedRecipeRating {
+  const cats = (list: RawRatingCategory[] | undefined) =>
+    (list ?? []).flatMap((c) =>
+      typeof c?.id === 'number' && typeof c.slug === 'string' && c.slug
+        ? [{ category: { slug: c.slug, ...(c.localised_value ? { label: c.localised_value } : {}), id: c.id }, selected: c.selected === true }]
+        : [],
+    );
+  const likes = cats(raw.comment_categorisation?.likes);
+  const dislikes = cats(raw.comment_categorisation?.dislikes);
+  return {
+    rating: typeof raw.rating === 'number' ? raw.rating : 0,
+    outOf: typeof raw.rating_scale === 'number' && raw.rating_scale > 0 ? raw.rating_scale : 5,
+    comment: typeof raw.comment === 'string' ? raw.comment : '',
+    liked: likes.filter((c) => c.selected).map((c) => c.category.slug),
+    disliked: dislikes.filter((c) => c.selected).map((c) => c.category.slug),
+    categories: { liked: likes.map((c) => c.category), disliked: dislikes.map((c) => c.category) },
+    ...(raw.updated_at ? { updatedAt: raw.updated_at } : {}),
+  };
+}
+
+export interface ProjectedPastWeek {
+  week: string;
+  menuId: string;
+  meals: Array<{ recipeId: string; name?: string }>;
+}
+
+/** The delivered week asked for, or undefined when it is not among the past deliveries. */
+export function projectPastWeek(raw: RawPastDeliveries, week: string): ProjectedPastWeek | undefined {
+  const w = (raw.weeks ?? []).find((x) => x?.week === week);
+  if (!w || typeof w.menuId !== 'string' || !w.menuId) return undefined;
+  const meals = (w.meals ?? []).flatMap((m) =>
+    typeof m?.id === 'string' && m.id ? [{ recipeId: m.id, ...(m.name ? { name: m.name } : {}) }] : [],
+  );
+  return { week, menuId: w.menuId, meals };
 }
 
 // ---- box total estimate ------------------------------------------------------------

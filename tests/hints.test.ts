@@ -36,6 +36,7 @@ const EXPECTED: Record<string, string> = {
   hf_list_ratings: 'lookup',
   hf_favorite_recipe: 'change',
   hf_unfavorite_recipe: 'change',
+  hf_rate_recipe: 'change',
   hf_promo_status: 'lookup',
   hf_support_start: 'send',
   hf_support_send: 'send',

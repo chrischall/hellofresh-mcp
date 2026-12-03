@@ -191,6 +191,49 @@ describe('hf_get_recipe', () => {
     expect(parseToolResult<Any>(result).quantityNote).toMatch(/picked 2×/);
   });
 
+  it('by name: the week’s picked meal wins a tie, an exact recipe id works, an unpicked unique match works', async () => {
+    const byName = parseToolResult<Any>((await call('hf_get_recipe', { week: '2026-W49', recipe: 'Shrimp Linguine' })).result);
+    expect(byName).toMatchObject({ index: 67, selectedQuantity: 1 }); // 560 "Pesto 2x Shrimp Linguine" is not picked
+    expect(parseToolResult<Any>((await call('hf_get_recipe', { week: '2026-W49', recipe: 'shrimp' })).result).index).toBe(67);
+    // Meal 13 has no recipe-detail fixture: which recipe it asks for is the point.
+    for (const recipe of [recipeIdOf(13), 'curry shrimp']) {
+      const { urls } = await call('hf_get_recipe', { week: '2026-W49', recipe });
+      expect(urls.map((u) => u.pathname)).toContain(`/gw/recipes/recipes/${recipeIdOf(13)}`);
+    }
+  });
+
+  it('by name: no match, or several with none picked, is an error naming the options', async () => {
+    const none = (await call('hf_get_recipe', { week: '2026-W49', recipe: 'zzzz' })).result;
+    expect(none.isError).toBe(true);
+    expect(textOf(none)).toMatch(/No recipe matching "zzzz".*2026-W49/);
+    const many = (await call('hf_get_recipe', { week: '2026-W49', recipe: 'steak' })).result;
+    expect(many.isError).toBe(true);
+    expect(textOf(many)).toMatch(/matches \d+ meals.*#\d+/);
+  });
+
+  it('by name: menu entries without a recipe (or its id / name) are passed over', async () => {
+    const odd = { ...MENU, meals: [{ index: 900 }, { index: 901, recipe: { name: 'Shrimp Mystery' } }, ...MENU.meals] };
+    const { urls } = await call('hf_get_recipe', { week: '2026-W49', recipe: 'shrimp mystery' }, [[/\/my-deliveries\/menu$/, odd]]);
+    expect(urls.map((u) => u.pathname).some((p) => p.startsWith('/gw/recipes/recipes/'))).toBe(false); // 901 has no id to read
+    const viaId = await call('hf_get_recipe', { week: '2026-W49', recipe: recipeIdOf(67) }, [[/\/my-deliveries\/menu$/, odd]]);
+    expect(parseToolResult<Any>(viaId.result).index).toBe(67);
+  });
+
+  it('by name: a menu answer without meals has nothing to match', async () => {
+    const { result } = await call('hf_get_recipe', { week: '2026-W49', recipe: 'shrimp' }, [[/\/my-deliveries\/menu$/, { ...MENU, meals: undefined }]]);
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toMatch(/No recipe matching "shrimp"/);
+  });
+
+  it('needs exactly one of index and recipe', async () => {
+    for (const args of [{ week: '2026-W49' }, { week: '2026-W49', index: 67, recipe: 'shrimp' }]) {
+      const { result, urls } = await call('hf_get_recipe', args);
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toMatch(/either index or recipe/);
+      expect(urls).toEqual([]);
+    }
+  });
+
   it('an index not on the menu is an error pointing at hf_get_menu', async () => {
     const { result } = await call('hf_get_recipe', { week: '2026-W49', index: 9999 });
     expect(result.isError).toBe(true);

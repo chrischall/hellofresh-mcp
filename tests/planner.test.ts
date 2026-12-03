@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { projectMenu, type ProjectedMeal, type ProjectedMenu, type ProjectedVariant } from '../src/normalize.js';
-import { dayLabel, dollars, isDoubleProtein, suggestMeals, summaryText } from '../src/planner.js';
+import { dayLabel, dollars, isDoubleProtein, isLowRating, suggestMeals, summaryText } from '../src/planner.js';
 import type { Profile } from '../src/profiles.js';
 import type { RawDeliveryMenu } from '../src/types.js';
 
@@ -462,6 +462,18 @@ describe('favourites and ratings', () => {
     expect(s.ranked.map((c) => c.index)).toContain(4);
     const v2 = suggestMeals(menu(), { profile: FAMILY, ratings: [{ recipeId: LOW, rating: 1, scale: 'v2' }] });
     expect(v2.ranked.map((c) => c.index)).not.toContain(3);
+  });
+
+  it('low means 2 of 5 stars or fewer, measured on each list’s own scale (v2 reads 5 stars as 4/4)', () => {
+    expect(isLowRating({ rating: 2, scale: 'v3' })).toBe(true);
+    expect(isLowRating({ rating: 3, scale: 'v3' })).toBe(false);
+    expect(isLowRating({ rating: 1, scale: 'v2' })).toBe(true);
+    expect(isLowRating({ rating: 2, scale: 'v2' })).toBe(false); // 2 of 4 is half the scale, about 3 stars
+    expect(isLowRating({ rating: 2, scale: 'v2', outOf: 5 })).toBe(true); // an item's own rating_scale wins
+    expect(isLowRating({ rating: 0, scale: 'v3' })).toBe(false); // unrated
+    expect(isLowRating({ rating: 1, scale: 'v9' })).toBe(true); // an unknown list counts out of 5
+    const s = suggestMeals(menu(), { profile: FAMILY, ratings: [{ recipeId: LOW, rating: 2, scale: 'v2', outOf: 4 }] });
+    expect(s.ranked.map((c) => c.index)).toContain(3);
   });
 
   it('a favourite or low rating on the base recipe applies to its protein swap too', () => {

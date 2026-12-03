@@ -7,7 +7,9 @@ import {
   projectDelivery,
   projectFavorites,
   projectMenu,
+  projectPastWeek,
   projectRatings,
+  projectRecipeRating,
   projectSubscription,
   seafoodKindOf,
   type ProjectedDelivery,
@@ -383,5 +385,41 @@ describe('projectRatings (item shape not yet observed: defensive)', () => {
 
   it('an empty answer is no ratings', () => {
     expect(projectRatings({}, 'v2')).toEqual({ ratings: [], skipped: 0 });
+  });
+});
+
+describe('projectRecipeRating', () => {
+  it('defaults an empty answer to unrated, out of 5, with no feedback and no choices', () => {
+    expect(projectRecipeRating({})).toEqual({
+      rating: 0, outOf: 5, comment: '', liked: [], disliked: [], categories: { liked: [], disliked: [] },
+    });
+  });
+  it('keeps selected slugs and every well-formed choice; drops a choice without an id or slug', () => {
+    const r = projectRecipeRating({
+      rating: 4, rating_scale: 5, comment: 'ok', updated_at: '2026-12-03T00:00:00Z',
+      comment_categorisation: {
+        likes: [{ id: 27, slug: 'taste', localised_value: 'Taste', selected: true }, { id: 28, slug: 'other' }, { slug: 'no-id' }, { id: 9 }],
+        dislikes: [{ id: 33, slug: 'missing-ingredients', selected: true }],
+      },
+    });
+    expect(r).toEqual({
+      rating: 4, outOf: 5, comment: 'ok', updatedAt: '2026-12-03T00:00:00Z',
+      liked: ['taste'], disliked: ['missing-ingredients'],
+      categories: { liked: [{ slug: 'taste', label: 'Taste', id: 27 }, { slug: 'other', id: 28 }], disliked: [{ slug: 'missing-ingredients', id: 33 }] },
+    });
+    expect(projectRecipeRating({ rating_scale: 0 }).outOf).toBe(5);
+  });
+});
+
+describe('projectPastWeek', () => {
+  it('the asked-for week with its menu id and the meals that have a recipe id', () => {
+    const raw = { weeks: [{ week: '2026-W48', menuId: 'm48' }, { week: '2026-W49', menuId: 'm49', meals: [{ id: 'r1', name: 'One' }, { id: 'r2' }, { name: 'no id' }] }] };
+    expect(projectPastWeek(raw, '2026-W49')).toEqual({ week: '2026-W49', menuId: 'm49', meals: [{ recipeId: 'r1', name: 'One' }, { recipeId: 'r2' }] });
+    expect(projectPastWeek(raw, '2026-W48')).toEqual({ week: '2026-W48', menuId: 'm48', meals: [] });
+  });
+  it('undefined for a missing week, a week without a menu id, or an empty answer', () => {
+    expect(projectPastWeek({ weeks: [{ week: '2026-W49' }] }, '2026-W49')).toBeUndefined();
+    expect(projectPastWeek({ weeks: [{ week: '2026-W49', menuId: 'm' }] }, '2026-W50')).toBeUndefined();
+    expect(projectPastWeek({}, '2026-W49')).toBeUndefined();
   });
 });

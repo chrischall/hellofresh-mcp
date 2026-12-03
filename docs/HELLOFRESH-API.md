@@ -136,7 +136,7 @@ Writes 1–5 VERIFIED live on 2026-11-12: 1, 2 and 5 with idempotent re-saves (s
    Meals are always picked explicitly, so the preset does not matter to this MCP.
 7. **Cancel** — `POST /api/plans/{planId}/cancel` — deliberately NOT exposed (irreversible; do it on the website).
 
-Other endpoints seen (not in scope v1): favorites `PUT|DELETE /cfs/v2/favorites/recipe/{recipeId}?country&locale[&weekId]`, ratings `PUT /cfs/v2|v3/ratings/recipe/{id}`, cart price `POST /v1/carts/{week}/price`, past deliveries, wallet/balance `/payments/customers/{uuid}/balance`.
+Other endpoints seen (not in scope v1): favorites `PUT|DELETE /cfs/v2/favorites/recipe/{recipeId}?country&locale[&weekId]`, cart price `POST /v1/carts/{week}/price`, past deliveries, wallet/balance `/payments/customers/{uuid}/balance`.
 
 ## Pricing (estimate — no single "box total" read)
 
@@ -194,12 +194,27 @@ send (e.g. Salt, Cooking Oil, Black Pepper; often butter, eggs, sugar, flour). A
 - Add: `PUT /gw/cfs/v2/favorites/recipe/{recipe.id}?country=US&locale=en-US[&weekId=<week>]` → 204, no body.
 - Remove: `DELETE /gw/cfs/v2/favorites/recipe/{recipe.id}?country=US&locale=en-US` → 204.
 
-### Ratings
-- List (VERIFIED, empty for a new account): `GET /gw/cfs/v2/ratings/recipe?country=us&locale=en-US`
-  (and `/cfs/v3/…` for the 5-star scale) → `{skip, take, total, count, items:[]}`. Item shape not yet observed —
-  read defensively (recipe id + rating fields), and say so.
-- Rate (NOT verified — needs a delivered box; do NOT implement yet): `PUT /gw/cfs/{v2|v3}/ratings/recipe/{recipe.id}?country=us&locale=en-US`
-  body `{menu_id, rating, hellofresh_week, comment?, comment_categorisation?}` (v3 when the scale is 5).
+### Ratings (VERIFIED live 2026-12-03, a delivered W49 box)
+- List: `GET /gw/cfs/{v2|v3}/ratings/recipe?country=us&locale=en-US` → `{skip, take, total, count, items}`.
+  Item: `{id, customer_uuid, customer_country, object_type:"recipe", object_id (= recipe.id), object_uuid,
+  comment, created_at, updated_at, week, rating, rating_scale}`. **The scale differs by version**: one 5-star
+  rating reads `5/5` on v3 and `4/4` on v2 (4 stars: `4/5` and `3/4`). Never return `customer_uuid`.
+- One recipe: `GET /gw/cfs/v3/ratings/recipe/{recipe.id}?country=US&locale=en-US&week={week}&with-category=true`
+  → the item above plus `comment_categorisation: {likes:[Cat], dislikes:[Cat]}`, `Cat = {id, localised_value, slug,
+  selected}`. 200 with `rating: 0` for an unrated recipe; without `with-category` the categories are absent.
+  Observed: likes 27 taste, 28 ingredient-quality, 29 portion-size, 30 ease-of-cooking, 31 value-for-price,
+  101 other; dislikes 27–31 plus 32 delivery-issues, 33 missing-ingredients. Read them from here rather than
+  hard-coding.
+- Rate: `PUT /gw/cfs/v3/ratings/recipe/{recipe.id}?country=US&locale=en-US` → **204**, no body. A star click on
+  the Past Deliveries card sends `{rating, menu_id, hellofresh_week, origin:"web_past_deliveries"}`; "Send feedback"
+  in the dialog sends `{rating, menu_id, comment, comment_categorisation:{liked:[catId], disliked:[catId]},
+  hellofresh_week, origin}` — note **`liked`/`disliked`** on the write against `likes`/`dislikes` on the read.
+  Rating again overwrites. `menu_id` is the delivered week's `menuId` (below). The tool sends no `origin`.
+
+### Past deliveries — `GET /gw/my-deliveries/past-deliveries?country=US&locale=en-US&subscription={id}&from={week}&rating-scale=5` (Node, VERIFIED 2026-12-03)
+→ `{weeks:[{week, menuId, meals:[{id (= recipe.id), shoppableProductId, name, headline, prepTime, totalTime,
+image, websiteURL, label, tags, nutrition, category}]}]}`. `from={week}` answers that delivered week; a week with
+no delivered box answers `weeks: []`. `menuId` is the rate call's `menu_id`.
 
 ## Added 2026-11-30 (live-verified)
 

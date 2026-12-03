@@ -4,22 +4,31 @@
 //                          customer uuid each item carries), named from a
 //                          week's menu when one is given;
 //   hf_list_ratings      — read: the user's own recipe ratings on the v2 and/or
-//                          v3 (5-star) scale. The list's item shape is NOT yet
-//                          observed, so items are parsed defensively and the
-//                          unparseable ones are skipped and counted;
+//                          v3 (5-star) scale, parsed defensively (unparseable
+//                          items are skipped and counted);
 //   hf_favorite_recipe /
 //   hf_unfavorite_recipe — confirm-gated writes (each the other's inverse, so
 //                          neither is destructive), verified by re-reading the
 //                          favourites list.
-//
-// There is deliberately NO rating write: the rate call is not verified live
-// (it needs a delivered box), see the API doc.
+//   hf_rate_recipe       — confirm-gated write: rate a DELIVERED recipe 1–5
+//                          stars, with optional feedback (what was liked /
+//                          disliked, a comment), verified by re-reading that
+//                          recipe's rating. Verified live 2026-12-03.
 
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { McpToolError, minifiedResult, toolAnnotations } from '@chrischall/mcp-utils';
-import { addFavoriteRequest, removeFavoriteRequest, type HelloFreshClient } from '../client.js';
-import { projectDelivery, projectFavorites, type ProjectedMenu, type RatingScaleName } from '../normalize.js';
+import { addFavoriteRequest, rateRecipeRequest, removeFavoriteRequest, type HelloFreshClient } from '../client.js';
+import {
+  projectDelivery,
+  projectFavorites,
+  projectPastWeek,
+  projectRecipeRating,
+  type ProjectedMenu,
+  type ProjectedRecipeRating,
+  type RatingCategory,
+  type RatingScaleName,
+} from '../normalize.js';
 import { foodMeta } from './hints.js';
 import { RATING_SCALES, attempt, loadAccount, readMenu, readRatings, weekParam, type Account } from './shared.js';
 import { CHANGE, registerGated, sendAndVerify, shown, type GateFields } from './writes/shared.js';
@@ -87,10 +96,10 @@ export function registerFavoriteTools(server: McpServer, deps: ToolDeps): void {
     'hf_list_ratings',
     {
       description:
-        'List the user’s own HelloFresh recipe ratings (both rating scales by default: v2, and v3 = 5 stars). Give a ' +
-        'week to name the rated recipes on that week’s menu. The planner never suggests a recipe rated 2 or lower. ' +
-        'The ratings list’s item shape has not been observed yet, so items without a recipe id and a numeric rating ' +
-        'are skipped and counted, not guessed at. Read-only: rating a recipe is not supported.',
+        'List the user’s own HelloFresh recipe ratings (both rating scales by default: v3 = 5 stars, and v2, where ' +
+        'the same rating reads on a 4-point scale — `outOf` says which). Give a week to name the rated recipes on ' +
+        'that week’s menu. The planner never suggests a recipe rated 2 of 5 stars or lower. Rate one with ' +
+        'hf_rate_recipe.',
       annotations: readOnly('HelloFresh: list recipe ratings'),
       _meta: foodMeta('lookup', { aliases: ['hellofresh ratings', 'rated recipes', 'my recipe ratings'] }),
       inputSchema: z.object({
@@ -112,9 +121,6 @@ export function registerFavoriteTools(server: McpServer, deps: ToolDeps): void {
         ...(read.skipped > 0 ? { skipped: read.skipped } : {}),
         ...(read.unreadable.length > 0 ? { unreadable: read.unreadable } : {}),
         ...extra,
-        note:
-          'The ratings item shape is not yet observed live: an item counts when it has a recipe id (object_id) and ' +
-          'a numeric rating; any other item is skipped and counted.',
       });
     },
   );
@@ -190,4 +196,161 @@ export function registerFavoriteTools(server: McpServer, deps: ToolDeps): void {
   };
   favoriteWrite(true);
   favoriteWrite(false);
+
+  // ---- hf_rate_recipe ----
+
+  interface RateState {
+    recipeId: string;
+    menuId: string;
+    week: string;
+    rating: number;
+    feedback?: { comment: string; liked: string[]; disliked: string[]; likedIds: number[]; dislikedIds: number[] };
+    before: ReturnType<typeof ratingView>;
+  }
+
+  const categoryList = z
+    .array(z.string().min(1))
+    .max(10)
+    .optional();
+
+  registerGated(server, {
+    name: 'hf_rate_recipe',
+    title: 'HelloFresh: rate a recipe',
+    description:
+      'Rate a recipe from a box the user already received, 1–5 stars, optionally with the feedback the HelloFresh ' +
+      'website asks for: what they liked best (taste, ingredient quality, portion size, ease of cooking, value, ' +
+      'other), what they liked least (the same plus delivery issues, missing ingredients) and a comment. Name the ' +
+      'recipe by part of its name or its recipe id. Feedback left out keeps what is already there; give an empty ' +
+      'list or "" to clear it. Rating again replaces the rating. Re-reads the rating to verify.',
+    destructive: false,
+    meta: CHANGE(['rate hellofresh recipe', 'review this meal', 'give stars', 'recipe feedback']),
+    input: {
+      week: weekParam.describe('The delivered week the recipe came in (ISO, e.g. 2026-W49).'),
+      recipe: z.string().min(2).describe('Part of the recipe’s name (e.g. "shrimp linguine") or its recipe id.'),
+      rating: z.number().int().min(1).max(5).describe('Stars, 1–5.'),
+      liked: categoryList.describe(
+        'What they liked best: taste, ingredient-quality, portion-size, ease-of-cooking, value, other. Replaces the current choice.',
+      ),
+      disliked: categoryList.describe(
+        'What they liked least: taste, ingredient-quality, portion-size, ease-of-cooking, value, delivery-issues, ' +
+          'missing-ingredients. Replaces the current choice.',
+      ),
+      comment: z.string().max(2000).optional().describe('A comment for HelloFresh’s kitchen. Replaces the current one.'),
+    },
+    async plan({ week, recipe, rating, liked, disliked, comment }): Promise<{ gate: GateFields; state: RateState }> {
+      const account: Account = await loadAccount(client);
+      const past = projectPastWeek(await client.getPastDeliveries(account.subscriptionId, week), week);
+      if (!past) {
+        throw new McpToolError(`There is no delivered HelloFresh box for ${week}, so there is nothing to rate there.`, {
+          hint: 'Only recipes from a box already received can be rated.',
+        });
+      }
+      const meal = pickMeal(past.meals, recipe, week);
+      const current = projectRecipeRating(await client.getRecipeRating(meal.recipeId, week));
+      const wantsFeedback = liked !== undefined || disliked !== undefined || comment !== undefined;
+      let feedback: RateState['feedback'];
+      if (wantsFeedback) {
+        const likedCats = liked === undefined ? bySlug(current.categories.liked, current.liked) : resolve(liked, current.categories.liked, 'liked');
+        const dislikedCats =
+          disliked === undefined ? bySlug(current.categories.disliked, current.disliked) : resolve(disliked, current.categories.disliked, 'disliked');
+        feedback = {
+          comment: comment ?? current.comment,
+          liked: likedCats.map((c) => c.slug),
+          disliked: dislikedCats.map((c) => c.slug),
+          likedIds: likedCats.map((c) => c.id),
+          dislikedIds: dislikedCats.map((c) => c.id),
+        };
+      }
+      const request = rateRecipeRequest({
+        recipeId: meal.recipeId,
+        menuId: past.menuId,
+        week,
+        rating,
+        ...(feedback ? { feedback: { comment: feedback.comment, liked: feedback.likedIds, disliked: feedback.dislikedIds } } : {}),
+      });
+      const label = `“${meal.name ?? meal.recipeId}” (${week})`;
+      const before = ratingView(current);
+      return {
+        gate: {
+          action: 'hellofresh.recipe.rate',
+          summary: `Rate ${label} ${rating} of 5 stars${feedback ? ', with feedback' : ''}`,
+          account: account.subscriptionId,
+          target: meal.recipeId,
+          request: shown(request),
+          preview: {
+            recipe: { name: meal.name, recipeId: meal.recipeId, week },
+            before,
+            after: { rating, ...(feedback ? { comment: feedback.comment, liked: feedback.liked, disliked: feedback.disliked } : {}) },
+          },
+        },
+        state: { recipeId: meal.recipeId, menuId: past.menuId, week, rating, ...(feedback ? { feedback } : {}), before },
+      };
+    },
+    execute: (s) =>
+      sendAndVerify({
+        send: () =>
+          client.rateRecipe({
+            recipeId: s.recipeId,
+            menuId: s.menuId,
+            week: s.week,
+            rating: s.rating,
+            ...(s.feedback ? { feedback: { comment: s.feedback.comment, liked: s.feedback.likedIds, disliked: s.feedback.dislikedIds } } : {}),
+          }),
+        before: s.before,
+        checkWith: `hf_list_ratings {week: "${s.week}"}`,
+        mismatch: 'HelloFresh accepted the rating, but the re-read rating does not match it.',
+        verify: async () => {
+          const after = projectRecipeRating(await client.getRecipeRating(s.recipeId, s.week));
+          const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+          const ok =
+            after.rating === s.rating &&
+            (!s.feedback ||
+              (after.comment === s.feedback.comment && same(after.liked, s.feedback.liked) && same(after.disliked, s.feedback.disliked)));
+          return { ok, after: ratingView(after) };
+        },
+      }),
+  });
 }
+
+/** What a rating shows the user: stars, comment and the feedback chosen (never the customer uuid). */
+function ratingView(r: ProjectedRecipeRating) {
+  return { rating: r.rating, outOf: r.outOf, comment: r.comment, liked: r.liked, disliked: r.disliked };
+}
+
+/** The delivered meal a name fragment or recipe id names: exactly one, or an error listing the week's meals. */
+function pickMeal(meals: Array<{ recipeId: string; name?: string }>, recipe: string, week: string) {
+  const want = recipe.trim().toLowerCase();
+  const byId = meals.find((m) => m.recipeId.toLowerCase() === want);
+  if (byId) return byId;
+  const hits = meals.filter((m) => m.name?.toLowerCase().includes(want));
+  if (hits.length === 1) return hits[0]!;
+  const names = meals.map((m) => m.name ?? m.recipeId).join('; ');
+  throw new McpToolError(
+    hits.length === 0
+      ? `No recipe matching "${recipe}" came in the ${week} box. It had: ${names}.`
+      : `"${recipe}" matches more than one recipe in the ${week} box: ${hits.map((m) => m.name).join('; ')}. Name it more fully.`,
+  );
+}
+
+const normal = (s: string) => s.trim().toLowerCase().replace(/[\s_]+/g, '-');
+
+/** Category names → HelloFresh's categories (slug, label, or the start of either); unknown names are an error. */
+function resolve(names: string[], choices: RatingCategory[], side: 'liked' | 'disliked'): RatingCategory[] {
+  if (choices.length === 0 && names.length > 0) {
+    throw new McpToolError(`HelloFresh did not list its ${side} feedback categories, so they cannot be set right now.`);
+  }
+  const out: RatingCategory[] = [];
+  for (const name of names) {
+    const n = normal(name);
+    const hit =
+      choices.find((c) => c.slug === n || (c.label && normal(c.label) === n)) ??
+      choices.find((c) => c.slug.startsWith(n) || (c.label && normal(c.label).startsWith(n)));
+    if (!hit) {
+      throw new McpToolError(`"${name}" is not one of HelloFresh's ${side} choices: ${choices.map((c) => c.label ?? c.slug).join(', ')}.`);
+    }
+    if (!out.includes(hit)) out.push(hit);
+  }
+  return out;
+}
+
+const bySlug = (choices: RatingCategory[], slugs: string[]) => choices.filter((c) => slugs.includes(c.slug));

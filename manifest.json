@@ -197,7 +197,11 @@
     },
     {
       "name": "hf_list_ratings",
-      "description": "List the user's own recipe ratings (v2 / 5-star v3), parsed defensively; read-only."
+      "description": "List the user's own recipe ratings (5-star v3 / 4-point v2); read-only."
+    },
+    {
+      "name": "hf_rate_recipe",
+      "description": "Rate a delivered recipe 1-5 stars with optional liked / disliked feedback and a comment; confirm-gated and verified."
     },
     {
       "name": "hf_favorite_recipe",

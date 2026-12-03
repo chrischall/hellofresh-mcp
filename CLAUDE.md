@@ -3,7 +3,7 @@
 Unofficial HelloFresh (US) MCP (`@chrischall/hellofresh-mcp`): subscription,
 delivery weeks, menus and meal picks, plus confirm-gated writes (pick meals,
 one-week size / delivery day, skip / unskip, permanent plan size and schedule,
-favourite / un-favourite a recipe), favourites and ratings reads, cooking-day
+favourite / un-favourite a recipe, rate a delivered recipe), favourites and ratings reads, cooking-day
 reads (recipe detail, cook order, pantry check), and four read-only planner tools
 (profiles, suggest, weekly plan, multi-week plan). stdio
 transport, tool prefix `hf_`.
@@ -52,7 +52,9 @@ npm run test:coverage  # 100% thresholds, run by CI
   re-read, answering `status: verified | unverified`. Its own `registerGated`
   wraps the flow because `registerWrite` cannot carry `_meta`.
 - `src/tools/favorites.ts` — favourites (list + confirm-gated add/remove,
-  verified by re-reading the list) and the ratings list. The planner reads both
+  verified by re-reading the list), the ratings list, and `hf_rate_recipe`
+  (confirm-gated; stars plus the website's feedback categories, read live from
+  the rating itself; verified by re-reading that rating). The planner reads both
   best effort (`readPersonal` in `src/tools/shared.ts`).
 - `src/cooking.ts` + `src/tools/cooking.ts` — `hf_get_recipe` /
   `hf_cooking_plan` / `hf_pantry_check`: a pure recipe projection, cook-order
@@ -89,11 +91,8 @@ npm run test:coverage  # 100% thresholds, run by CI
   value captured from a live session before committing. Recipes on the menu
   fixture are public and fine.
 - Out of scope, by decision: cancelling the subscription (irreversible — the
-  website only), the meal-preference preset (the API refuses it), add-ons, and
-  RATING a recipe: the rate call (`PUT /cfs/{v2|v3}/ratings/recipe/{id}`) is not
-  live-verified — it needs a delivered box — so only the ratings LIST is read
-  (`hf_list_ratings`, item shape unobserved: parsed defensively). Add the write
-  only after it is verified in docs/HELLOFRESH-API.md. Likewise the delivery-issue
+  website only), the meal-preference preset (the API refuses it), and add-ons.
+  Likewise the delivery-issue
   form (`/contact-page/self-report`): only its categories GET is verified; its
   submit / credit choice is not, so there is no `hf_report_delivery_issue`.
 - US market only (`country=US`, `locale=en-US`).
