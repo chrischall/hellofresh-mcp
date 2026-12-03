@@ -193,11 +193,48 @@ export interface RawFavorites {
   items?: Array<{ id?: string; object_type?: string; object_id?: string; created_at?: string }>;
 }
 
-/** `GET /cfs/{v2|v3}/ratings/recipe`. The item shape is NOT yet observed: every item is parsed defensively. */
+/**
+ * `GET /cfs/{v2|v3}/ratings/recipe` (docs/HELLOFRESH-API.md "Ratings", observed 2026-12-03). Items are
+ * `{id, customer_uuid, customer_country, object_type, object_id (= recipe id), object_uuid, comment,
+ * created_at, updated_at, week, rating, rating_scale}`: still parsed defensively, never returned whole
+ * (the customer uuid).
+ */
 export interface RawRatings {
   total?: number;
   count?: number;
   items?: unknown[];
+}
+
+/** One feedback category of a rating read `with-category=true`. */
+export interface RawRatingCategory {
+  id?: number;
+  localised_value?: string;
+  slug?: string;
+  selected?: boolean;
+}
+
+/**
+ * `GET /cfs/v3/ratings/recipe/{recipeId}?week=…&with-category=true`: the user's rating of one recipe
+ * (200 with `rating: 0` when unrated), with every feedback category and whether it is selected.
+ */
+export interface RawRecipeRating {
+  object_id?: string;
+  comment?: string;
+  week?: string;
+  rating?: number;
+  rating_scale?: number;
+  updated_at?: string;
+  comment_categorisation?: { likes?: RawRatingCategory[]; dislikes?: RawRatingCategory[] };
+}
+
+/** `GET /my-deliveries/past-deliveries?subscription=…&from={week}&rating-scale=5`: delivered weeks. */
+export interface RawPastDeliveries {
+  weeks?: Array<{
+    week?: string;
+    /** The rate call's `menu_id`. */
+    menuId?: string;
+    meals?: Array<{ id?: string; name?: string; headline?: string; category?: string }>;
+  }>;
 }
 
 /** One meal line of a cart PUT. */

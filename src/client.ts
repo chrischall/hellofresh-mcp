@@ -47,7 +47,9 @@ import type {
   RawDeliveryMenu,
   RawRecipeDetail,
   RawFavorites,
+  RawPastDeliveries,
   RawRatings,
+  RawRecipeRating,
   RawSubscription,
   RawTracking,
 } from './types.js';
@@ -291,6 +293,21 @@ export class HelloFreshClient {
     return this.request('GET', `/cfs/${scale}/ratings/recipe`, { locale: false, query: { country: 'us', locale: LOCALE } });
   }
 
+  /** One recipe's rating on the 5-star scale, with every feedback category (`rating: 0` when unrated). */
+  getRecipeRating(recipeId: string, week: string): Promise<RawRecipeRating> {
+    return this.request('GET', apiPath`/cfs/v3/ratings/recipe/${recipeId}`, {
+      route: '/cfs/v3/ratings/recipe/{recipeId}',
+      query: { week, 'with-category': 'true' },
+    });
+  }
+
+  /** The delivered week (its `menuId`, which the rate call needs, and its meals' recipe ids). */
+  getPastDeliveries(subscriptionId: string, week: string): Promise<RawPastDeliveries> {
+    return this.request('GET', '/my-deliveries/past-deliveries', {
+      query: { subscription: subscriptionId, from: week, 'rating-scale': 5 },
+    });
+  }
+
   // ---- writes (docs/HELLOFRESH-API.md "Writes" 1–5, 3 split into 3a size / 3b day) -------------------------
   // Each write is built by an exported pure builder (below), so the confirm
   // preview of a write and the request actually sent are the same object.
@@ -333,6 +350,11 @@ export class HelloFreshClient {
   /** Un-favourite a recipe (`recipe.id`). 204, no body. */
   async removeFavorite(recipeId: string): Promise<void> {
     await this.send(removeFavoriteRequest(recipeId), { discardBody: true });
+  }
+
+  /** Rate a delivered recipe on the 5-star scale, with optional feedback. 204, no body. */
+  async rateRecipe(r: RateRecipeRequest): Promise<void> {
+    await this.send(rateRecipeRequest(r), { discardBody: true });
   }
 
   private send<T>(w: WriteRequest, opts: Pick<RequestOptions, 'discardBody'> = {}): Promise<T> {
@@ -581,6 +603,39 @@ export function addFavoriteRequest(recipeId: string, week?: string): WriteReques
     route: `/cfs/v2/favorites/recipe/${recipeId}`,
     query: { ...LOCALE_QUERY, ...(week ? { weekId: week } : {}) },
     body: undefined,
+  };
+}
+
+export interface RateRecipeRequest {
+  recipeId: string;
+  /** The delivered week's `menuId` (from past deliveries). */
+  menuId: string;
+  week: string;
+  /** 1–5 stars. */
+  rating: number;
+  /** Feedback, sent only when given: the comment and the category ids liked / disliked. */
+  feedback?: { comment: string; liked: number[]; disliked: number[] };
+}
+
+/**
+ * The rate call as the website sends it (docs/HELLOFRESH-API.md "Ratings", verified 2026-12-03): a star
+ * click sends the rating alone; "Send feedback" adds `comment` and `comment_categorisation`. Note the
+ * write's `liked`/`disliked` against the read's `likes`/`dislikes`.
+ */
+export function rateRecipeRequest(r: RateRecipeRequest): WriteRequest {
+  return {
+    method: 'PUT',
+    path: apiPath`/cfs/v3/ratings/recipe/${r.recipeId}`,
+    route: '/cfs/v3/ratings/recipe/{recipeId}',
+    query: { ...LOCALE_QUERY },
+    body: {
+      rating: r.rating,
+      menu_id: r.menuId,
+      ...(r.feedback
+        ? { comment: r.feedback.comment, comment_categorisation: { liked: r.feedback.liked, disliked: r.feedback.disliked } }
+        : {}),
+      hellofresh_week: r.week,
+    },
   };
 }
 

@@ -59,12 +59,13 @@ means the browser may be signed out: same remedy.
   Surface every warning to the user.
 - `hf_list_favorites` `{week?}` — the user's favourite recipes; with a week,
   the ones on its menu are named with their index.
-- `hf_list_ratings` `{week?, scale?}` — the user's own recipe ratings (read
-  defensively: unreadable items are skipped and counted).
+- `hf_list_ratings` `{week?, scale?}` — the user's own recipe ratings with any
+  comment. v3 is 5 stars; v2 reads the same rating out of 4 (`outOf`).
 - `hf_recent_picks` `{weeks_back}` — what was picked in recent weeks, to avoid
   repeats; it names any week it could not read, and weeks before the first
   delivery show as `no_box` (they had no box — not a read failure).
-- `hf_get_recipe` `{week, index}` — cooking day: one meal's full recipe (a
+- `hf_get_recipe` `{week, index | recipe}` — cooking day: one meal's full
+  recipe, by menu index or part of its name (picked meals win a tie; a
   protein swap says which protein it swaps in): allergens, nutrition, ingredient
   amounts for the week's servings (`yieldsNote` when only another size is
   listed), plain-text steps, utensils, `cardLink` (printable PDF).
@@ -182,6 +183,12 @@ ever explicit — never skip a week the user didn't ask to skip.
 - `hf_favorite_recipe` / `hf_unfavorite_recipe` `{week, index}` — add / remove
   a recipe on that week's menu to / from the favourites (each undoes the other).
   The planner favours favourites and never suggests a recipe rated 2 or lower.
+- `hf_rate_recipe` `{week, recipe, rating, liked?, disliked?, comment?}` — rate
+  a recipe from a box already received (1–5 stars, `recipe` = part of its
+  name), with the website's feedback: `liked` / `disliked` categories (taste,
+  ingredient-quality, portion-size, ease-of-cooking, value, other; disliked
+  also delivery-issues, missing-ingredients) and a `comment`. Feedback left out
+  keeps its current value; `[]` / `""` clears it. Rating again replaces it.
 
 The first call **changes nothing**: it returns a preview of the exact request
 plus a `confirmToken`. Show the preview, get an explicit yes in chat, then
@@ -220,7 +227,7 @@ but `hf_healthcheck` is in the **food** group, with these intents:
 
 - **whats-on** — `hf_list_deliveries`, the group's one canonical read (its `view: "brief"` gives one line per week); `hf_cooking_plan` (not canonical: the week's cook order).
 - **lookup** — `hf_get_subscription`, `hf_get_delivery`, `hf_get_menu`, `hf_list_box_sizes`, `hf_recent_picks`, `hf_list_profiles`, `hf_get_recipe`, `hf_pantry_check`, `hf_list_favorites`, `hf_list_ratings`, `hf_promo_status`, `hf_support_read`.
-- **change** — `hf_select_meals`, `hf_set_week_size`, `hf_set_week_delivery_day`, `hf_skip_week`, `hf_unskip_week`, `hf_change_plan_size`, `hf_change_delivery_schedule`, `hf_favorite_recipe`, `hf_unfavorite_recipe`.
+- **change** — `hf_select_meals`, `hf_set_week_size`, `hf_set_week_delivery_day`, `hf_skip_week`, `hf_unskip_week`, `hf_change_plan_size`, `hf_change_delivery_schedule`, `hf_favorite_recipe`, `hf_unfavorite_recipe`, `hf_rate_recipe`.
 - **send** — `hf_support_start`, `hf_support_send` (the support chat; its transcript read is a lookup).
 - **other** — `hf_suggest_meals`, `hf_weekly_plan`, `hf_plan_weeks`.
 

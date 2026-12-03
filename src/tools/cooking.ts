@@ -52,6 +52,25 @@ function swapOf(base: { index: number; name?: string }, variant: { title?: strin
   };
 }
 
+/** The menu index a name fragment or recipe id names: one meal, preferring the week's picked ones on a tie. */
+function indexByName(raw: RawDeliveryMenu, recipe: string, week: string): number {
+  const want = recipe.trim().toLowerCase();
+  const meals = (raw.meals ?? []).filter((m) => typeof m.index === 'number');
+  const byId = meals.find((m) => m.recipe?.id?.toLowerCase() === want);
+  if (byId) return byId.index!;
+  const hits = meals.filter((m) => m.recipe?.name?.toLowerCase().includes(want));
+  const picked = hits.filter((m) => (m.selection?.quantity ?? 0) > 0);
+  const pick = picked.length === 1 ? picked : hits;
+  if (pick.length === 1) return pick[0]!.index!;
+  if (pick.length === 0) {
+    throw new McpToolError(`No recipe matching "${recipe}" is on the ${week} menu.`, {
+      hint: 'hf_get_menu lists the week’s meals; hf_get_delivery shows what is picked.',
+    });
+  }
+  const listed = pick.slice(0, 8).map((m) => `#${m.index} ${m.recipe!.name}`).join('; ');
+  throw new McpToolError(`"${recipe}" matches ${pick.length} meals on the ${week} menu: ${listed}. Name it more fully, or give its index.`);
+}
+
 function recipeIdOf(meal: RawMeal | undefined, index: number, week: string): string {
   const id = meal?.recipe?.id;
   if (!id) throw new McpToolError(`HelloFresh returned no recipe id for menu index ${index} in ${week}, so its recipe cannot be read.`);
@@ -102,7 +121,8 @@ export function registerCookingTools(server: McpServer, deps: ToolDeps): void {
     'hf_get_recipe',
     {
       description:
-        'Read the full HelloFresh recipe for one meal on a week’s menu (by menu index, a protein swap included): ' +
+        'Read the full HelloFresh recipe for one meal on a week’s menu — by menu index (a protein swap included) or ' +
+        'by part of its name (the week’s picked meals win a tie, so "the shrimp one" finds what came in the box): ' +
         'total time, difficulty, allergens, nutrition per serving, ingredients with amounts for the week’s servings ' +
         '(nearest listed yield otherwise, said so), the cooking steps as plain text, utensils, the printable recipe ' +
         `card and web page. Answers "how do I cook this?". ${UNTRUSTED_DESCRIPTION_SUFFIX}`,
@@ -110,13 +130,27 @@ export function registerCookingTools(server: McpServer, deps: ToolDeps): void {
       _meta: foodMeta('lookup', { aliases: ['hellofresh recipe', 'recipe card', 'how to cook'] }),
       inputSchema: z.object({
         week: weekParam,
-        index: z.number().int().min(0).describe('The meal’s menu index (from hf_get_menu or hf_get_delivery; a protein swap has its own).'),
+        index: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe('The meal’s menu index (from hf_get_menu or hf_get_delivery; a protein swap has its own). Or give recipe.'),
+        recipe: z
+          .string()
+          .min(2)
+          .optional()
+          .describe('Instead of index: part of the recipe’s name (e.g. "shrimp linguine") or its recipe id.'),
       }),
     },
-    async ({ week, index }) => {
+    async ({ week, index: given, recipe }) => {
+      if ((given === undefined) === (recipe === undefined)) {
+        throw new McpToolError('Give either index or recipe (part of the recipe’s name), not both and not neither.');
+      }
       const account = await loadAccount(client);
       const delivery = projectDelivery(await client.getDelivery(account.subscriptionId, week));
       const raw = await readRawMenu(client, account, delivery, week);
+      const index = given ?? indexByName(raw, recipe!, week);
       const { meal, base, variant } = locate(raw, projectMenu(raw), index);
       if (!meal) {
         throw new McpToolError(`There is no meal with index ${index} on the ${week} menu.`, {
