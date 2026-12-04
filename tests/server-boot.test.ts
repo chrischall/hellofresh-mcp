@@ -23,6 +23,7 @@ import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SERVER_INSTRUCTIONS } from '../src/instructions.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BUNDLE = join(ROOT, 'dist', 'bundle.js');
@@ -43,6 +44,8 @@ beforeAll(() => {
 
 interface BootResult {
   serverName: string | undefined;
+  /** The `instructions` of the id-0 `initialize` result (undefined when absent). */
+  instructions: string | undefined;
   tools: string[];
 }
 
@@ -69,6 +72,7 @@ function listToolsViaStdio(entry: string, cwd: string, home: string): Promise<Bo
     let out = '';
     let err = '';
     let serverName: string | undefined;
+    let instructions: string | undefined;
     let tools: string[] | undefined;
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
@@ -82,7 +86,7 @@ function listToolsViaStdio(entry: string, cwd: string, home: string): Promise<Bo
         if (!trimmed) continue;
         let message: {
           id?: number;
-          result?: { tools?: { name: string }[]; serverInfo?: { name: string } };
+          result?: { tools?: { name: string }[]; serverInfo?: { name: string }; instructions?: string };
           error?: { code: number };
         };
         try {
@@ -90,7 +94,10 @@ function listToolsViaStdio(entry: string, cwd: string, home: string): Promise<Bo
         } catch {
           continue; // a partial line — wait for the rest
         }
-        if (message.id === 0 && message.result) serverName = message.result.serverInfo?.name;
+        if (message.id === 0 && message.result) {
+          serverName = message.result.serverInfo?.name;
+          instructions = message.result.instructions;
+        }
         if (message.id === 1 && (message.result || message.error?.code === -32601)) {
           tools = (message.result?.tools ?? []).map((tool) => tool.name);
         }
@@ -98,7 +105,7 @@ function listToolsViaStdio(entry: string, cwd: string, home: string): Promise<Bo
         if (serverName !== undefined && tools !== undefined) {
           clearTimeout(timer);
           child.kill('SIGKILL');
-          resolve({ serverName, tools });
+          resolve({ serverName, instructions, tools });
           return;
         }
       }
@@ -133,8 +140,9 @@ describe('server boot (built artifacts)', () => {
       // Only the bundle — no node_modules, no package.json, no .env. Exactly
       // what a .mcpb install unpacks.
       copyFileSync(BUNDLE, join(dir, 'bundle.js'));
-      const { serverName, tools } = await listToolsViaStdio(join(dir, 'bundle.js'), dir, dir);
+      const { serverName, instructions, tools } = await listToolsViaStdio(join(dir, 'bundle.js'), dir, dir);
       expect(serverName).toBe('hellofresh-mcp');
+      expect(instructions).toBe(SERVER_INSTRUCTIONS);
       expect(tools.length).toBeGreaterThanOrEqual(MIN_TOOLS);
       expect(tools.every((name) => name.startsWith('hf_'))).toBe(true);
     } finally {
@@ -145,8 +153,9 @@ describe('server boot (built artifacts)', () => {
   it('npm bin (dist/index.js) boots with node_modules and lists its tools', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'hellofresh-bin-'));
     try {
-      const { serverName, tools } = await listToolsViaStdio(BIN, ROOT, dir);
+      const { serverName, instructions, tools } = await listToolsViaStdio(BIN, ROOT, dir);
       expect(serverName).toBe('hellofresh-mcp');
+      expect(instructions).toBe(SERVER_INSTRUCTIONS);
       expect(tools.length).toBeGreaterThanOrEqual(MIN_TOOLS);
       expect(tools.every((name) => name.startsWith('hf_'))).toBe(true);
     } finally {

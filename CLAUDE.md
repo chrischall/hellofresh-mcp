@@ -48,6 +48,13 @@ npm run test:coverage  # 100% thresholds, run by CI
   A new tool also needs a `manifest.json` `tools` entry, a README row, a line
   in `skills/hellofresh/SKILL.md` and an intent in `tests/hints.test.ts` (all
   tested), and `tests/server-boot.test.ts` `MIN_TOOLS` raised.
+- `src/instructions.ts` — `SERVER_INSTRUCTIONS`, the MCP server instructions
+  `runMcp` sends once at `initialize`: the map of how the tools fit together
+  (weekly flow, one-call planners, confirm-gated writes). Per-call rules stay in
+  each tool's description. Keep it generic (no household routine) and short;
+  every `hf_` name in it must be a registered tool (`tests/instructions.test.ts`),
+  and `tests/server-boot.test.ts` checks the built server sends it. Renaming a
+  tool or changing the weekly flow means updating it.
 - `src/tools/writes/` (`shared.ts` gate + checks, `week.ts`, `plan.ts`) — every write is plan → `confirmWrite` → execute →
   re-read, answering `status: verified | unverified`. Its own `registerGated`
   wraps the flow because `registerWrite` cannot carry `_meta`.
