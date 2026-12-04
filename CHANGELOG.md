@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/chrischall/hellofresh-mcp/compare/v0.6.0...v0.7.0) (2026-12-04)
+
+
+### Features
+
+* **server:** tell the client how the weekly-plan tools fit together, as MCP server instructions ([#31](https://github.com/chrischall/hellofresh-mcp/issues/31)) ([0275605](https://github.com/chrischall/hellofresh-mcp/commit/0275605b8f278a2866610360772a4ca781b33f32))
+
 ## [0.6.0](https://github.com/chrischall/hellofresh-mcp/compare/v0.5.2...v0.6.0) (2026-12-03)
 
 
