@@ -3,6 +3,7 @@ import { runMcp } from '@chrischall/mcp-utils';
 import { HelloFreshClient } from './client.js';
 import { readWsPort } from './config.js';
 import { TOOL_REGISTRARS, type ToolDeps } from './tools/index.js';
+import { SERVER_INSTRUCTIONS } from './instructions.js';
 import { createProfileStore } from './profiles.js';
 import { HelloFreshSession } from './session.js';
 import { createSessionCache } from './session-cache.js';
@@ -37,6 +38,8 @@ const deps: ToolDeps = {
 await runMcp({
   name: 'hellofresh-mcp',
   version: VERSION,
+  // How the tools fit together, sent once at initialize (src/instructions.ts).
+  instructions: SERVER_INSTRUCTIONS,
   deps,
   tools: [...TOOL_REGISTRARS],
   shutdown: { onSignal: () => bridge.close() },
