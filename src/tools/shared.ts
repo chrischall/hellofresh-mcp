@@ -4,7 +4,7 @@
 // box-number helpers, and the brief line.
 
 import { z } from 'zod';
-import { McpToolError, errorStatusOf, currentCallSignal, messageOf, viewParam, type View } from '@chrischall/mcp-utils';
+import { McpToolError, briefLine, errorStatusOf, currentCallSignal, messageOf, viewParam, type View } from '@chrischall/mcp-utils';
 import type { BoxPrice, HelloFreshClient } from '../client.js';
 import {
   estimateBoxTotal,
@@ -480,14 +480,15 @@ export type CalculatorGate = ReturnType<typeof calculatorGate>;
 export const dateOf = (iso: string | undefined) => iso?.slice(0, 10);
 
 /**
- * One delivery as one brief line (≤ 120 chars):
- * `2026-W49 — 2026-11-30 — running, 2×6, cutoff 11-25`.
+ * One delivery as one brief line (the shared `briefLine`, ≤ 120 chars):
+ * `2026-W49 — 2026-11-30 — running, 2×6, cutoff 11-25`. The date is the
+ * delivery day as HelloFresh wrote it (zone-less, so it is kept as is).
  */
-export function briefLine(d: ProjectedDelivery): string {
-  const tail = [
+export function deliveryBriefLine(d: ProjectedDelivery): string {
+  const status = [
     d.status,
     ...(d.meals && d.servings ? [`${d.meals}×${d.servings}`] : []),
     ...(d.cutoffDate ? [`cutoff ${d.cutoffDate.slice(5, 10)}`] : []),
   ].join(', ');
-  return `${d.week ?? 'unknown week'} — ${dateOf(d.deliveryDate) ?? 'no date'} — ${tail}`.slice(0, 120);
+  return briefLine({ title: d.week, date: dateOf(d.deliveryDate), status }, { untitled: 'unknown week' });
 }
