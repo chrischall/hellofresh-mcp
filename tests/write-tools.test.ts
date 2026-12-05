@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { createTestHarness, parseToolResult, type TestHarness } from '@chrischall/mcp-utils/test';
-import type { CallToolResult } from '@modelcontextprotocol/server';
+import { parseToolResult, confirmPreview, createTestHarness, type TestHarness, textOf } from '@chrischall/mcp-utils/test';
 import { HelloFreshClient, type ClientSession } from '../src/client.js';
 import { registerWriteTools } from '../src/tools/writes/index.js';
 import { sleepMs } from '../src/tools/shared.js';
@@ -119,8 +118,7 @@ async function setup(opts: SetupOptions = {}) {
     call: (name: string, args: Record<string, unknown>) => h.callTool(name, args),
     /** Phase 1 (preview) then phase 2 with its token. */
     async twoPhase(name: string, args: Record<string, unknown>) {
-      const first = await h.callTool(name, args);
-      const preview = parseToolResult<Any>(first);
+      const preview: Any = await confirmPreview(h, name, args);
       const phase1Writes = sent.filter((s) => s.method !== 'GET').length;
       const result = await h.callTool(name, { ...args, confirmToken: preview.confirmToken });
       return { preview, phase1Writes, result, out: result.isError ? undefined : parseToolResult<Any>(result) };
@@ -128,7 +126,6 @@ async function setup(opts: SetupOptions = {}) {
   };
 }
 
-const textOf = (r: CallToolResult) => (r.content as { text: string }[])[0]!.text;
 
 async function expectRefused(name: string, args: Record<string, unknown>, pattern: RegExp, opts: SetupOptions = {}) {
   const t = await setup(opts);

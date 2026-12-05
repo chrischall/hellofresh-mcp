@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { createTestHarness, parseToolResult, type TestHarness } from '@chrischall/mcp-utils/test';
-import type { CallToolResult } from '@modelcontextprotocol/server';
+import { parseToolResult, createTestHarness, type TestHarness, textOf } from '@chrischall/mcp-utils/test';
 import { HelloFreshClient, type ClientSession } from '../src/client.js';
 import { registerPromoTools } from '../src/tools/promo.js';
 import { PRICE_CONCURRENCY } from '../src/tools/shared.js';
@@ -119,7 +118,6 @@ async function call(args: Record<string, unknown> = {}, opts: CallOpts = {}) {
   return { result, urls, tabBodies, text: textOf(result), maxInFlight: () => maxInFlight };
 }
 
-const textOf = (r: CallToolResult) => (r.content as { text: string }[])[0]!.text;
 
 const withVoucher = (voucherInfo: unknown, extra: Record<string, unknown> = {}): Route => [
   /\/api\/customers\/me\/subscriptions$/,

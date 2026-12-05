@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { createTestHarness, parseToolResult, type TestHarness } from '@chrischall/mcp-utils/test';
+import { parseToolResult, confirmPreview, createTestHarness, type TestHarness, textOf } from '@chrischall/mcp-utils/test';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { HelloFreshClient, type ClientSession } from '../src/client.js';
 import { registerFavoriteTools } from '../src/tools/favorites.js';
@@ -89,8 +89,7 @@ async function setup(opts: { routes?: Route[]; after?: Route[] } = {}) {
     writes: () => sent.filter((s) => s.method !== 'GET'),
     call: (name: string, args: Record<string, unknown>) => h.callTool(name, args),
     async twoPhase(name: string, args: Record<string, unknown>) {
-      const first = await h.callTool(name, args);
-      const preview = parseToolResult<Any>(first);
+      const preview: Any = await confirmPreview(h, name, args);
       const phase1Writes = sent.filter((s) => s.method !== 'GET').length;
       const result = await h.callTool(name, { ...args, confirmToken: preview.confirmToken });
       return { preview, phase1Writes, result, out: result.isError ? undefined : parseToolResult<Any>(result) };
@@ -98,7 +97,6 @@ async function setup(opts: { routes?: Route[]; after?: Route[] } = {}) {
   };
 }
 
-const textOf = (r: CallToolResult) => (r.content as { text: string }[])[0]!.text;
 const outOf = (r: CallToolResult): Any => parseToolResult<Any>(r);
 
 describe('favourite tools: registration', () => {

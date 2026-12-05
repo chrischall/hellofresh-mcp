@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { createTestHarness, parseToolResult, type TestHarness } from '@chrischall/mcp-utils/test';
-import type { CallToolResult } from '@modelcontextprotocol/server';
+import { parseToolResult, createTestHarness, type TestHarness, textOf } from '@chrischall/mcp-utils/test';
 import { HelloFreshClient, type ClientSession } from '../src/client.js';
 import { registerReadTools } from '../src/tools/reads.js';
 import { McpToolError, withCallSignal } from '@chrischall/mcp-utils';
@@ -110,7 +109,6 @@ function expectDollars(price: Record<string, unknown>) {
   }
 }
 
-const textOf = (r: CallToolResult) => (r.content as { text: string }[])[0]!.text;
 const paths = (urls: URL[]) => urls.map((u) => u.pathname);
 
 describe('read tools: registration', () => {

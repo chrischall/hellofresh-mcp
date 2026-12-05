@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { createTestHarness, parseToolResult, type TestHarness } from '@chrischall/mcp-utils/test';
+import { parseToolResult, confirmPreview, createTestHarness, type TestHarness, textOf } from '@chrischall/mcp-utils/test';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { HelloFreshClient, type ClientSession } from '../src/client.js';
 import { SIERRA_API, SierraChat } from '../src/support.js';
@@ -85,8 +85,7 @@ async function setup(opts: { chat?: Answer; poll?: Answer; delivery?: Any; track
     chatCalls: () => sent.filter((s) => s.url === `${SIERRA_API}/chat`),
     call: (name: string, args: Record<string, unknown>) => h.callTool(name, args),
     async twoPhase(name: string, args: Record<string, unknown>) {
-      const first = await h.callTool(name, args);
-      const preview = parseToolResult<Any>(first);
+      const preview: Any = await confirmPreview(h, name, args);
       const before = sent.filter((s) => s.url === `${SIERRA_API}/chat`).length;
       const result = await h.callTool(name, { ...args, confirmToken: preview.confirmToken });
       return { preview, chatsDuringPreview: before, result };
@@ -94,7 +93,6 @@ async function setup(opts: { chat?: Answer; poll?: Answer; delivery?: Any; track
   };
 }
 
-const textOf = (r: CallToolResult) => (r.content as { text: string }[]).map((c) => c.text).join('\n');
 const out = (r: CallToolResult): Any => parseToolResult<Any>(r);
 
 describe('support tools: registration', () => {

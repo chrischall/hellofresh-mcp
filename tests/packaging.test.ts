@@ -1,28 +1,31 @@
 import { describe, it, expect } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { checkPackaging, checkReleaseFiles } from '@chrischall/mcp-utils/test';
 import { VERSION } from '../src/version.js';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = join(import.meta.dirname, '..');
 const read = (p: string) => JSON.parse(readFileSync(join(ROOT, p), 'utf8'));
 const readText = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 
 // These only fail once a tag exists (npm provenance validates repository.url,
-// the registry validates the scoped name), so assert them up front.
+// the registry validates the scoped name, mcpb pack validates the manifest),
+// so assert them up front with the mcp-utils kit, plus this repo's own rules.
 describe('packaging', () => {
   const pkg = read('package.json');
 
-  it('publishes under the @chrischall scope, publicly, with a provenance-checkable repository.url', () => {
-    expect(pkg.name).toBe('@chrischall/hellofresh-mcp');
-    expect(pkg.publishConfig?.access).toBe('public');
-    expect(pkg.repository?.url).toBe('git+https://github.com/chrischall/hellofresh-mcp.git');
+  it('meets the fleet publish invariants (package.json, plugin, .mcp.json, server.json, manifest.json)', () => {
+    expect(checkPackaging({ root: ROOT, requireFiles: ['.claude-plugin', '.mcp.json', 'manifest.json', 'server.json'] })).toEqual([]);
   });
 
-  it('ships dist, skills, the plugin, manifests and mint.yaml in the published tarball', () => {
-    for (const f of ['dist', 'skills', '.claude-plugin', '.mcp.json', 'manifest.json', 'server.json', 'mint.yaml']) {
-      expect(pkg.files).toContain(f);
-    }
+  it('release-please bumps every version-bearing file, and they all agree with package.json', () => {
+    expect(checkReleaseFiles({ root: ROOT, versionFiles: ['src/version.ts'] })).toEqual([]);
+    expect(VERSION).toBe(pkg.version);
+  });
+
+  it('publishes under the @chrischall scope with one unscoped bin', () => {
+    expect(pkg.name).toBe('@chrischall/hellofresh-mcp');
+    expect(pkg.bin).toEqual({ 'hellofresh-mcp': 'dist/index.js' });
   });
 
   it('denies install scripts for esbuild and fsevents', () => {
@@ -33,34 +36,8 @@ describe('packaging', () => {
     expect(readText('mint.yaml')).not.toMatch(/perUserChild/);
   });
 
-  it('exposes a single unscoped bin pointing at the tsc entry', () => {
-    expect(pkg.bin).toEqual({ 'hellofresh-mcp': 'dist/index.js' });
-  });
-
-  it('the Claude plugin launches the published package, not the gitignored dist/', () => {
-    const server = read('.mcp.json').mcpServers.hellofresh;
-    expect(server.command).toBe('npx');
-    expect(server.args).toEqual(['-y', pkg.name]);
-    expect(JSON.stringify(server)).not.toMatch(/dist\//);
-  });
-
-  it('plugin.json declares its MCP config under mcpServers, the key Claude Code reads', () => {
-    // Claude Code ignores an `mcp` key ("Unknown field"); it only appeared to
-    // work because ./.mcp.json is also the default location.
-    const plugin = read('.claude-plugin/plugin.json');
-    expect(plugin).not.toHaveProperty('mcp');
-    expect(plugin.mcpServers).toBe('./.mcp.json');
-    expect(plugin.skills).toBe('./skills/');
-    expect(existsSync(join(ROOT, plugin.mcpServers))).toBe(true);
-  });
-
-  it('server.json description is within the 100-char registry limit', () => {
-    expect(read('server.json').description.length).toBeLessThanOrEqual(100);
-  });
-
-  it('server.json and release-please name the scoped package', () => {
-    expect(read('server.json').packages[0].identifier).toBe(pkg.name);
-    expect(read('release-please-config.json').packages['.']['package-name']).toBe(pkg.name);
+  it('plugin.json ships the skills', () => {
+    expect(read('.claude-plugin/plugin.json').skills).toBe('./skills/');
   });
 
   it('a brand-new package starts at 0.1.0, not 1.0.0, and stays 0.x on breaking changes', () => {
@@ -68,37 +45,6 @@ describe('packaging', () => {
     const cfg = read('release-please-config.json').packages['.'];
     expect(cfg['initial-version']).toBe('0.1.0');
     expect(cfg['bump-minor-pre-major']).toBe(true);
-  });
-
-  it('release-please bumps every version-bearing file', () => {
-    const extra = read('release-please-config.json').packages['.']['extra-files'] as (
-      | string
-      | { path: string; jsonpath: string }
-    )[];
-    const keys = extra.map((e) => (typeof e === 'string' ? e : `${e.path}#${e.jsonpath}`));
-    expect(keys).toEqual(
-      expect.arrayContaining([
-        'manifest.json#$.version',
-        'server.json#$.version',
-        'server.json#$.packages[*].version',
-        '.claude-plugin/plugin.json#$.version',
-        '.claude-plugin/marketplace.json#$.plugins[*].version',
-        '.claude-plugin/marketplace.json#$.metadata.version',
-        'src/version.ts',
-      ]),
-    );
-  });
-
-  it('all version-bearing manifests agree with package.json', () => {
-    const v = pkg.version;
-    expect(VERSION).toBe(v);
-    expect(read('manifest.json').version).toBe(v);
-    expect(read('server.json').version).toBe(v);
-    expect(read('server.json').packages[0].version).toBe(v);
-    expect(read('.claude-plugin/plugin.json').version).toBe(v);
-    expect(read('.claude-plugin/marketplace.json').metadata.version).toBe(v);
-    expect(read('.claude-plugin/marketplace.json').plugins[0].version).toBe(v);
-    expect(read('.release-please-manifest.json')['.']).toBe(v);
   });
 
   it('mint.yaml keeps the bridge identity across restarts and declares the env it reads', () => {
