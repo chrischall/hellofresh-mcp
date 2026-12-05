@@ -1,7 +1,7 @@
 {
   "name": "chrischall",
   "owner": {
-    "name": "Chris Chall"
+    "name": "Chris Hall"
   },
   "metadata": {
     "description": "HelloFresh (US) tools for Claude Code",
@@ -15,7 +15,7 @@
       "description": "Unofficial HelloFresh (US) tools for Claude — subscription, weekly deliveries, menus, meal picks, skips and box sizes via MCP",
       "version": "0.6.0",
       "author": {
-        "name": "Chris Chall"
+        "name": "Chris Hall"
       },
       "homepage": "https://github.com/chrischall/hellofresh-mcp",
       "repository": "https://github.com/chrischall/hellofresh-mcp",
