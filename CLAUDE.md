@@ -47,7 +47,7 @@ npm run test:coverage  # 100% thresholds, run by CI
   `src/index.ts` registers it; the roster, annotation and hints tests drive it.
   A new tool also needs a `manifest.json` `tools` entry, a README row, a line
   in `skills/hellofresh/SKILL.md` and an intent in `tests/hints.test.ts` (all
-  tested), and `tests/server-boot.test.ts` `MIN_TOOLS` raised.
+  tested), and `tests/server-boot.test.ts` `minTools` raised.
 - `src/instructions.ts` — `SERVER_INSTRUCTIONS`, the MCP server instructions
   `runMcp` sends once at `initialize`: the map of how the tools fit together
   (weekly flow, one-call planners, confirm-gated writes). Per-call rules stay in
@@ -56,8 +56,9 @@ npm run test:coverage  # 100% thresholds, run by CI
   and `tests/server-boot.test.ts` checks the built server sends it. Renaming a
   tool or changing the weekly flow means updating it.
 - `src/tools/writes/` (`shared.ts` gate + checks, `week.ts`, `plan.ts`) — every write is plan → `confirmWrite` → execute →
-  re-read, answering `status: verified | unverified`. Its own `registerGated`
-  wraps the flow because `registerWrite` cannot carry `_meta`.
+  re-read, answering `status: verified | unverified`. `registerGated` maps
+  the compact write definitions onto mcp-utils' `registerWrite` (which carries
+  the `_meta` hint and annotation overrides).
 - `src/tools/favorites.ts` — favourites (list + confirm-gated add/remove,
   verified by re-reading the list), the ratings list, and `hf_rate_recipe`
   (confirm-gated; stars plus the website's feedback categories, read live from
@@ -84,9 +85,14 @@ npm run test:coverage  # 100% thresholds, run by CI
   personal profiles live in the user's local config.
 - `docs/HELLOFRESH-API.md` — the ONLY source of endpoint shapes. Never code an
   endpoint or body that isn't in it; add it there (live-verified) first.
-- `skills/hellofresh/` — the MCP-usage skill; `skills/hellofresh-fpx/` — the
-  standalone shell tier (its `scripts/hf-token.mjs` is executed by
-  `tests/fpx-token-helper.test.ts`).
+- `skills/hellofresh/` — the MCP-usage skill. Its `<!-- fleet:… -->` sections
+  are generated: `npm run build && npx mcp-utils-skill-sections --write`
+  (`npm run skills:check`, run by `tests/docs.test.ts`, fails on drift); fix
+  the source data (`manifest.json`, `mint.yaml`, `_meta.mint`), never the
+  generated text. `skills/hellofresh-fpx/` — the standalone shell tier (its
+  `scripts/hf-token.mjs` is executed by `tests/fpx-token-helper.test.ts`;
+  `references/SETUP.md` is a verbatim copy of `@fetchproxy/cli`'s shared
+  setup reference, re-copied when that package is bumped).
 - Env vars: a new one goes in `mint.yaml`, `server.json`, the README
   configuration table and a `manifest.json` `user_config` setting (all tested
   against `mint.yaml`).
