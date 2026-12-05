@@ -46,9 +46,9 @@
 // No token value is ever logged, put in an error message or returned.
 
 import {
-  EdgeBlockedError,
   McpToolError,
   SessionNotAuthenticatedError,
+  assertNotEdgeBlocked,
   createCachedTokenSource,
   decodeJwtClaim,
   detectEdgeBlock,
@@ -504,8 +504,7 @@ export class HelloFreshSession implements ReactiveTokenSource {
     }
 
     if (!res.ok) {
-      const edge = detectEdgeBlock({ status: res.status, headers: res.headers, body: text });
-      if (edge) throw new EdgeBlockedError(res.status, edge.vendor, where);
+      assertNotEdgeBlocked({ status: res.status, headers: res.headers, body: text }, where);
       if (res.status === 401 || /"error"\s*:\s*"invalid_grant"/.test(text)) {
         throw new HelloFreshSessionError('the browser session has expired or was signed out (the refresh was rejected)');
       }

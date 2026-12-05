@@ -21,7 +21,7 @@
 // Everything here is pure or takes an injected fetch: the tools own the
 // conversation store and the token.
 
-import { McpToolError, messageOf, truncateErrorMessage } from '@chrischall/mcp-utils';
+import { McpToolError, asString, messageOf, truncateErrorMessage } from '@chrischall/mcp-utils';
 
 export const SIERRA_API = 'https://eu.sierra.chat/-/api';
 /** HelloFresh US's public chat-agent key (it is in the widget's script URL on every page). */
@@ -91,14 +91,13 @@ export function parseChatStream(text: string): Record<string, unknown>[] {
 
 const META_KEYS = new Set(['timestamp', 'idempotencyKey', 'tags', 'encryptedFullRedactionMode', 'eventId', 'agentInvocationId']);
 const SPEAKER: Record<string, Speaker> = { USER: 'user', AGENT: 'bot', HUMAN_AGENT: 'human_agent' };
-const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
 
 function linksOf(attachments: unknown): ChatEvent['links'] {
   if (!Array.isArray(attachments)) return undefined;
   const links = attachments.flatMap((a) => {
     const data = (a as { data?: { label?: unknown; path?: unknown } } | null)?.data;
-    const url = str(data?.path);
-    return url && /^https:\/\//.test(url) ? [{ ...(str(data?.label) ? { label: str(data?.label) } : {}), url }] : [];
+    const url = asString(data?.path);
+    return url && /^https:\/\//.test(url) ? [{ ...(asString(data?.label) ? { label: asString(data?.label) } : {}), url }] : [];
   });
   return links.length > 0 ? links : undefined;
 }
@@ -113,17 +112,17 @@ export function projectEvents(raw: unknown[]): ChatEvent[] {
     const ev = e as Record<string, unknown>;
     const kind = Object.keys(ev).find((k) => !META_KEYS.has(k));
     if (!kind) continue;
-    const base = { ...(str(ev.timestamp) ? { at: str(ev.timestamp) } : {}), ...(str(ev.eventId) ? { id: str(ev.eventId) } : {}) };
+    const base = { ...(asString(ev.timestamp) ? { at: asString(ev.timestamp) } : {}), ...(asString(ev.eventId) ? { id: asString(ev.eventId) } : {}) };
     if (kind === 'message') {
       const m = ev.message as Record<string, unknown> | undefined;
-      const text = str(m?.text);
+      const text = asString(m?.text);
       if (!m || !text || m.isProgressIndicator === true) continue;
       const from = SPEAKER[String(m.author)];
       const links = linksOf(m.attachments);
       out.push({
         kind,
         ...(from ? { from } : {}),
-        ...(from === 'human_agent' && str(m.displayName) ? { name: str(m.displayName) } : {}),
+        ...(from === 'human_agent' && asString(m.displayName) ? { name: asString(m.displayName) } : {}),
         text,
         ...base,
         ...(links ? { links } : {}),

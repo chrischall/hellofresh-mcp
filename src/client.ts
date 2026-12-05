@@ -19,15 +19,14 @@
 // replay, same error mapping. It changes nothing, so it is mapped as a READ.
 
 import {
-  EdgeBlockedError,
   McpToolError,
   UpstreamHttpError,
   WriteOutcomeUnknownError,
   apiPath,
+  assertNotEdgeBlocked,
   buildQueryString,
   currentCallSignal,
   describeTransportFailure,
-  detectEdgeBlock,
   formatApiError,
   messageOf,
   parseJsonBody,
@@ -398,8 +397,7 @@ export class HelloFreshClient {
 
     const where = { service: SERVICE, method, path: opts.route ?? path };
     if (!res.ok) {
-      const edge = detectEdgeBlock({ status: res.status, headers: res.headers, body: text });
-      if (edge) throw new EdgeBlockedError(res.status, edge.vendor, where);
+      assertNotEdgeBlocked({ status: res.status, headers: res.headers, body: text }, where);
       const message = formatApiError(res.status, method, where.path, this.session.redact(text), { service: SERVICE, max: 300 });
       if (isWrite && res.status >= 500) {
         throw new WriteOutcomeUnknownError(SERVICE, method, { cause: new UpstreamHttpError(res.status, message) });
@@ -412,8 +410,7 @@ export class HelloFreshClient {
       });
     }
     if (opts.discardBody) {
-      const edge = detectEdgeBlock({ status: res.status, headers: res.headers, body: text });
-      if (edge) throw new EdgeBlockedError(res.status, edge.vendor, where);
+      assertNotEdgeBlocked({ status: res.status, headers: res.headers, body: text }, where);
       return undefined as T;
     }
     return parseJsonBody<T>(text, { ...where, status: res.status, headers: res.headers });
