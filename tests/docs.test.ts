@@ -7,9 +7,14 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ensureBuilt } from '@chrischall/mcp-utils/test';
 import { registeredTools } from './helpers.js';
 
+const ROOT = join(import.meta.dirname, '..');
 const url = (p: string) => new URL(`../${p}`, import.meta.url);
 const read = (p: string) => readFileSync(url(p), 'utf8');
 
@@ -67,20 +72,20 @@ describe('skills/hellofresh/SKILL.md (the MCP-usage skill)', () => {
     expect(section).toMatch(/browser/i);
   });
 
-  it('"In context groups" states each tool’s intent exactly as tests/hints.test.ts declares it', () => {
-    const section = read(path).split(/^## In context groups$/m)[1]?.split(/^## /m)[0] ?? '';
-    const hints = read('tests/hints.test.ts');
-    const declared = [...hints.matchAll(/^ {2}(hf_[a-z_]+): '([a-z-]+)',$/gm)].map((m) => [m[1]!, m[2]!] as const);
-    expect(declared.length).toBeGreaterThan(10);
-    const byIntent = new Map<string, string[]>();
-    for (const [tool, intent] of declared) byIntent.set(intent, [...(byIntent.get(intent) ?? []), tool]);
-    for (const [intent, tools] of byIntent) {
-      const line = section.split('\n').find((l) => l.includes(`**${intent}**`));
-      expect(line, `no line for intent ${intent}`).toBeDefined();
-      const named = [...(line!.match(/`hf_[a-z_]+`/g) ?? [])].map((t) => t.slice(1, -1)).sort();
-      expect(named, intent).toEqual([...tools].sort());
+  it('its generated fleet sections (setup, confirm, untrusted, context groups) are current', () => {
+    // mcp-utils-skill-sections renders them from manifest.json, mint.yaml and
+    // the built server's tools/list (_meta.mint); --check fails on any drift.
+    ensureBuilt(ROOT);
+    const home = mkdtempSync(join(tmpdir(), 'hellofresh-skill-sections-'));
+    try {
+      execFileSync('npm', ['run', '--silent', 'skills:check'], { cwd: ROOT, env: { ...process.env, HOME: home }, stdio: 'pipe' });
+    } finally {
+      rmSync(home, { recursive: true, force: true });
     }
-  });
+    for (const section of ['setup', 'confirm', 'untrusted', 'context-groups']) {
+      expect(read(path), section).toContain(`<!-- fleet:${section} -->`);
+    }
+  }, 180_000);
 });
 
 describe('skills/hellofresh-fpx (the shell tier)', () => {
@@ -108,6 +113,12 @@ describe('skills/hellofresh-fpx (the shell tier)', () => {
       expect(line, line).toMatch(/>\s*"?\$/);
     }
     expect(all).not.toMatch(/fpx cookies[^\n]*\|/);
+  });
+
+  it('carries the shared fpx setup reference verbatim from @fetchproxy/cli', () => {
+    const shipped = readFileSync(join(ROOT, 'node_modules/@fetchproxy/cli/skill-reference/SETUP.md'), 'utf8');
+    expect(read('skills/hellofresh-fpx/references/SETUP.md')).toBe(shipped);
+    expect(read(skill)).toContain('references/SETUP.md');
   });
 
   it('notes the second-browser pair code', () => {

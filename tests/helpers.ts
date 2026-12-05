@@ -1,8 +1,9 @@
-import type { McpServer } from '@modelcontextprotocol/server';
-import { createTestHarness } from '@chrischall/mcp-utils/test';
+import { listRegisteredTools, type ListedTool } from '@chrischall/mcp-utils/test';
 import { HelloFreshClient } from '../src/client.js';
 import { HelloFreshSession } from '../src/session.js';
 import { TOOL_REGISTRARS, type ToolDeps } from '../src/tools/index.js';
+
+export type { ListedTool };
 
 /** Registration-only deps: a bridge that refuses everything, so nothing can reach the network. */
 export function offlineDeps(): ToolDeps {
@@ -20,22 +21,11 @@ export function offlineDeps(): ToolDeps {
   return { bridge, session, fetchImpl, client: new HelloFreshClient({ session, fetchImpl }) };
 }
 
-export interface ListedTool {
-  name: string;
-  description?: string;
-  annotations?: { readOnlyHint?: unknown; destructiveHint?: unknown; openWorldHint?: unknown; title?: unknown };
-  _meta?: { mint?: Record<string, unknown> };
-}
-
-/** The tools the REAL registrar list serves (the same list src/index.ts registers). */
+/**
+ * The full `tools/list` (annotations, input schemas, `_meta`) the REAL
+ * registrar list serves — the same list src/index.ts registers.
+ */
 export async function registeredTools(): Promise<ListedTool[]> {
   const deps = offlineDeps();
-  const harness = await createTestHarness((server: McpServer) => {
-    for (const register of TOOL_REGISTRARS) register(server, deps);
-  });
-  try {
-    return (await harness.client.listTools()).tools as ListedTool[];
-  } finally {
-    await harness.close();
-  }
+  return listRegisteredTools(TOOL_REGISTRARS.map((register) => (server) => register(server, deps)));
 }

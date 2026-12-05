@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { createTestHarness, parseToolResult, type TestHarness } from '@chrischall/mcp-utils/test';
-import type { CallToolResult } from '@modelcontextprotocol/server';
+import { parseToolResult, createTestHarness, type TestHarness, textOf } from '@chrischall/mcp-utils/test';
 import { HelloFreshClient, type ClientSession } from '../src/client.js';
 import { registerCookingTools } from '../src/tools/cooking.js';
 import type { ToolDeps } from '../src/tools/index.js';
@@ -99,7 +98,6 @@ async function call(name: string, args: Record<string, unknown> = {}, routes: Ro
   return { result, urls };
 }
 
-const textOf = (r: CallToolResult) => (r.content as { text: string }[])[0]!.text;
 
 /** The W49 menu with the selection replaced. */
 function menuSelecting(picks: Record<number, number>) {

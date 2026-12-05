@@ -13,7 +13,7 @@
 
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { McpToolError, expandPath, readEnvVar, type EnvSource } from '@chrischall/mcp-utils';
+import { McpToolError, expandPath, messageOf, readEnvVar, type EnvSource } from '@chrischall/mcp-utils';
 
 export const PROFILES_ENV = 'HELLOFRESH_PROFILES';
 export const PROFILES_FILE_ENV = 'HELLOFRESH_PROFILES_FILE';
@@ -100,7 +100,7 @@ export function loadProfiles({ env = process.env, readFile = (p) => readFileSync
     text = readFile(expandPath(path));
   } catch (e) {
     if (configured === undefined && isMissing(e)) return { profiles: BUILTIN_PROFILES, source: 'built-in defaults' };
-    const why = e instanceof Error ? e.message : String(e);
+    const why = messageOf(e);
     const via = configured === undefined ? path : `${PROFILES_FILE_ENV} (${path})`;
     throw new ProfileConfigError(`Could not read planner profiles from ${via}: ${why}`);
   }

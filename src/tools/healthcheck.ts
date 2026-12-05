@@ -8,9 +8,8 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
 import {
-  EdgeBlockedError,
   McpToolError,
-  detectEdgeBlock,
+  assertNotEdgeBlocked,
   errorKindOf,
   minifiedResult,
   toolAnnotations,
@@ -32,8 +31,7 @@ async function probe(deps: ToolDeps): Promise<string> {
   );
   const body = await res.text();
   if (res.ok) return '';
-  const edge = detectEdgeBlock({ status: res.status, headers: res.headers, body });
-  if (edge) throw new EdgeBlockedError(res.status, edge.vendor, { service: 'HelloFresh', method: 'GET', path: PROBE_PATH });
+  assertNotEdgeBlocked({ status: res.status, headers: res.headers, body }, { service: 'HelloFresh', method: 'GET', path: PROBE_PATH });
   throw new McpToolError(`HelloFresh answered HTTP ${res.status} for the subscriptions probe.`, {
     status: res.status,
     kind: res.status === 401 ? 'credential_rejected' : 'http',

@@ -65,7 +65,8 @@ export interface HelloFreshBridge {
 }
 
 export interface HelloFreshBridgeOptions {
-  port: number;
+  /** The bridge port; `undefined` leaves it to @fetchproxy/server (`FETCHPROXY_WS_PORT ?? 37149`). */
+  port: number | undefined;
   version: string;
   /** Test seam: build the underlying FetchproxyServer (inject a mock). */
   createServer?: (opts: FetchproxyServerOpts) => FetchproxyServer;

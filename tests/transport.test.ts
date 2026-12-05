@@ -49,6 +49,21 @@ describe('createHelloFreshBridge', () => {
     expect(opts.capabilities).toContain('fetch');
   });
 
+  it('forwards no port when none is configured, so @fetchproxy/server applies FETCHPROXY_WS_PORT ?? 37149', async () => {
+    const captured: FetchproxyServerOpts[] = [];
+    const server = fakeServer();
+    const bridge = createHelloFreshBridge({
+      port: undefined,
+      version: '9.9.9',
+      createServer: (opts) => {
+        captured.push(opts);
+        return server as unknown as FetchproxyServer;
+      },
+    });
+    await bridge.start();
+    expect('port' in captured[0]!).toBe(false);
+  });
+
   it('fetchInTab relays the request through the www.hellofresh.com tab and returns status + body', async () => {
     const server = fakeServer();
     server.request.mockResolvedValueOnce({ status: 403, body: '<html>', url: 'https://www.hellofresh.com/gw/calculate' });

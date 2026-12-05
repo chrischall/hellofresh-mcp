@@ -13,9 +13,9 @@
 // Cancelling the subscription and the meal-preference preset are deliberately
 // not exposed (see the API doc).
 //
-// `registerWrite` from mcp-utils cannot carry `_meta`, which the context-group
-// hints need, so `registerGated` below is the same plan → confirmWrite →
-// execute flow with `_meta`.
+// `registerGated` maps this server's compact write definition onto mcp-utils'
+// `registerWrite` (plan → confirmWrite → execute), which carries the `_meta`
+// context-group hint and the annotation overrides itself.
 //
 // This file holds the shared gate (`registerGated`), the send → re-read
 // helper and the week/plan checks; `week.ts` and `plan.ts` register the tools.
@@ -23,24 +23,22 @@
 import { z } from 'zod';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import {
-  CONFIRM_FLOW_SENTENCE,
   CONFIRM_INJECTION_RULE,
   McpToolError,
-  confirmTokenParam,
-  confirmWrite,
   minifiedResult,
-  toolAnnotations,
+  registerWrite,
   writeOrUnknown,
-  type ConfirmWriteOptions,
+  type WriteGateFields,
 } from '@chrischall/mcp-utils';
+import type { MintMeta } from '@chrischall/mcp-utils/mint';
 import type { HelloFreshClient, WriteRequest } from '../../client.js';
 import type { ProjectedDelivery, ProjectedMenu } from '../../normalize.js';
 import { projectDelivery } from '../../normalize.js';
 import type { RawDelivery } from '../../types.js';
-import { foodMeta, type MintHint } from '../hints.js';
+import { foodMeta } from '../hints.js';
 import { attempt, dateOf, type Account } from '../shared.js';
 
-export type GateFields = Omit<ConfirmWriteOptions, 'tool' | 'confirmToken' | 'args'>;
+export type GateFields = WriteGateFields;
 
 export interface GatedWrite<Shape extends z.ZodRawShape, State> {
   name: string;
@@ -49,29 +47,24 @@ export interface GatedWrite<Shape extends z.ZodRawShape, State> {
   destructive: boolean;
   /** Whether repeating it changes nothing more (default true: the week/plan writes set a state). */
   idempotent?: boolean;
-  meta: { mint: MintHint };
+  meta: MintMeta<'food'>;
   input: Shape;
   plan(args: z.infer<z.ZodObject<Shape>>): Promise<{ gate: GateFields; state: State }>;
   execute(state: State): Promise<CallToolResult>;
 }
 
 export function registerGated<Shape extends z.ZodRawShape, State>(server: McpServer, def: GatedWrite<Shape, State>): void {
-  server.registerTool(
-    def.name,
-    {
-      description: `${def.description} ${CONFIRM_FLOW_SENTENCE} ${CONFIRM_INJECTION_RULE}`,
-      annotations: toolAnnotations({ title: def.title, readOnly: false, destructive: def.destructive, idempotent: def.idempotent ?? true, openWorld: true }),
-      _meta: def.meta,
-      inputSchema: z.object({ ...def.input, confirmToken: confirmTokenParam }),
-    },
-    async (input: Record<string, unknown>, ctx) => {
-      const { confirmToken, ...args } = input as { confirmToken?: string } & z.infer<z.ZodObject<Shape>>;
-      const { gate, state } = await def.plan(args as z.infer<z.ZodObject<Shape>>);
-      const blocked = await confirmWrite(ctx, { ...gate, tool: def.name, confirmToken, args });
-      if (blocked) return blocked;
-      return def.execute(state);
-    },
-  );
+  registerWrite(server, {
+    name: def.name,
+    // registerWrite appends CONFIRM_FLOW_SENTENCE.
+    description: `${def.description} ${CONFIRM_INJECTION_RULE}`,
+    annotations: { title: def.title, destructiveHint: def.destructive, idempotentHint: def.idempotent ?? true },
+    _meta: def.meta,
+    inputSchema: z.object(def.input),
+    plan: (args) => def.plan(args as z.infer<z.ZodObject<Shape>>),
+    execute: (state) => def.execute(state),
+    render: (result: CallToolResult) => result,
+  });
 }
 
 /** A write as `confirmWrite` previews and binds it: the path as sent on www.hellofresh.com. */

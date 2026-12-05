@@ -5,8 +5,17 @@
 // payment token, none of which is ever returned.
 
 import { z } from 'zod';
-import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
-import { mapWithConcurrency, minifiedResult, resolveView, todayIso, toolAnnotations } from '@chrischall/mcp-utils';
+import type { McpServer } from '@modelcontextprotocol/server';
+import {
+  briefResult,
+  briefViewParam,
+  isBriefView,
+  mapWithConcurrency,
+  minifiedResult,
+  resolveView,
+  todayIso,
+  toolAnnotations,
+} from '@chrischall/mcp-utils';
 import {
   parseSku,
   projectDelivery,
@@ -30,7 +39,7 @@ import {
   boxNumbering,
   boxNumbers,
   calculatorGate,
-  briefLine,
+  deliveryBriefLine,
   byWeek,
   compactSelection,
   dateOf,
@@ -239,23 +248,20 @@ export function registerReadTools(server: McpServer, deps: ToolDeps): void {
         aliases: ['hellofresh', 'meal kit', 'meal delivery', 'dinner box', 'hellofresh box'],
       }),
       inputSchema: z.object({
-        view: z
-          .enum(['brief', 'compact', 'full'])
-          .optional()
-          .describe(
-            '"compact" (default): week, dates, status, box size and the price. "brief": one line per week, ' +
-              '`2026-W49 — 2026-11-30 — running, 2×6, cutoff 11-25`, no prices (no per-week calls). "full": every ' +
-              'allowlisted delivery field (allowed actions, alternative delivery-day slots) and, for an estimate, every estimate field.',
-          ),
+        view: briefViewParam(
+          ['compact', 'full'],
+          'Here "compact" gives the week, dates, status, box size and the price; "full" adds every allowlisted ' +
+            'delivery field (allowed actions, alternative delivery-day slots) and, for an estimate, every estimate ' +
+            'field; a brief line reads `2026-W49 — 2026-11-30 — running, 2×6, cutoff 11-25`, with no prices (no per-week calls).',
+        ),
         next_box_number: nextBoxNumberParam,
       }),
     },
     async ({ view, next_box_number }) => {
       const account = await loadAccount(client);
       const deliveries = ((await client.listDeliveries()).items ?? []).map(projectDelivery).sort(byWeek);
-      if (view === 'brief') {
-        const lines = deliveries.map(briefLine);
-        return { content: [{ type: 'text', text: (lines.length > 0 ? lines : ['-- none']).join('\n') }] } satisfies CallToolResult;
+      if (isBriefView(view)) {
+        return briefResult(deliveries.map(deliveryBriefLine), { whoWrote: 'Week ids and statuses come from HelloFresh.' });
       }
       const numbering = boxNumbering(account.subscription, next_box_number);
       const numbers = boxNumbers(deliveries, numbering.next);

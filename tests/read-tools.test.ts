@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { createTestHarness, parseToolResult, type TestHarness } from '@chrischall/mcp-utils/test';
-import type { CallToolResult } from '@modelcontextprotocol/server';
+import { parseToolResult, createTestHarness, type TestHarness, textOf } from '@chrischall/mcp-utils/test';
 import { HelloFreshClient, type ClientSession } from '../src/client.js';
 import { registerReadTools } from '../src/tools/reads.js';
 import { McpToolError, withCallSignal } from '@chrischall/mcp-utils';
@@ -110,7 +109,6 @@ function expectDollars(price: Record<string, unknown>) {
   }
 }
 
-const textOf = (r: CallToolResult) => (r.content as { text: string }[])[0]!.text;
 const paths = (urls: URL[]) => urls.map((u) => u.pathname);
 
 describe('read tools: registration', () => {
@@ -223,24 +221,33 @@ describe('hf_get_subscription', () => {
 });
 
 describe('hf_list_deliveries', () => {
-  it('brief: one line per week, in week order', async () => {
+  // The mcp-host brief contract: one line per item as `data` inside the
+  // untrusted-content envelope, notes (`-- none`) included.
+  const briefData = (text: string): string[] => {
+    const body = JSON.parse(text) as { untrusted_content: boolean; data: string[] };
+    expect(body.untrusted_content).toBe(true);
+    return body.data;
+  };
+
+  it('brief: one line per week, in week order, as data in the untrusted envelope', async () => {
     const { result, text } = await call('hf_list_deliveries', { view: 'brief' });
     expect(result.isError).toBeFalsy();
-    expect(text.split('\n')).toEqual([
+    const lines = briefData(text);
+    expect(lines).toEqual([
       '2026-W46 — 2026-11-09 — delivered, 2×6, cutoff 11-04',
       '2026-W49 — 2026-11-30 — running, 2×6, cutoff 11-25',
       '2026-W50 — 2026-12-07 — skipped, 2×2, cutoff 12-02',
     ]);
-    for (const line of text.split('\n')) expect(line.length).toBeLessThanOrEqual(120);
+    for (const line of lines) expect(line.length).toBeLessThanOrEqual(120);
   });
 
   it('brief: no deliveries → "-- none"; missing fields degrade, never throw', async () => {
     const empty = await call('hf_list_deliveries', { view: 'brief' }, [[/deliveries$/, { count: 0 }]]);
-    expect(empty.text).toBe('-- none');
+    expect(briefData(empty.text)).toEqual(['-- none']);
     const bare = await call('hf_list_deliveries', { view: 'brief' }, [[/deliveries$/, { items: [{ id: '2026-W51' }] }]]);
-    expect(bare.text).toBe('2026-W51 — no date — unknown');
+    expect(briefData(bare.text)).toEqual(['2026-W51 — no date — unknown']);
     const nameless = await call('hf_list_deliveries', { view: 'brief' }, [[/deliveries$/, { items: [{}, { status: 'RUNNING' }] }]]);
-    expect(nameless.text.split('\n')).toEqual(['unknown week — no date — unknown', 'unknown week — no date — running']);
+    expect(briefData(nameless.text)).toEqual(['unknown week — no date — unknown', 'unknown week — no date — running']);
   });
 
   it('compact, calculator unavailable: running weeks carry a labelled estimate (box 2 by default), others none', async () => {
