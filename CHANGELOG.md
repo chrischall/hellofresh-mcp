@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.7.0](https://github.com/chrischall/hellofresh-mcp/compare/v0.6.0...v0.7.0) (2026-12-18)
+
+
+### Features
+
+* **deliveries:** filter hf_list_deliveries by a start / end date range ([#37](https://github.com/chrischall/hellofresh-mcp/issues/37)) ([55d6d74](https://github.com/chrischall/hellofresh-mcp/commit/55d6d74b29380ff5a94de7601957575f0a10b7a3))
+* **server:** tell the client how the weekly-plan tools fit together, as MCP server instructions ([#31](https://github.com/chrischall/hellofresh-mcp/issues/31)) ([0275605](https://github.com/chrischall/hellofresh-mcp/commit/0275605b8f278a2866610360772a4ca781b33f32))
+
+
+### Bug Fixes
+
+* adopt mcp-utils 3.13 shared kit (brief view, mint hints, bridge port) ([#33](https://github.com/chrischall/hellofresh-mcp/issues/33)) ([eb77a9d](https://github.com/chrischall/hellofresh-mcp/commit/eb77a9d112307506880de3139e00dd4751aa4f6a))
+* **deps:** Bump @chrischall/mcp-utils from 3.13.0 to 3.13.2 in the production-dependencies group ([#34](https://github.com/chrischall/hellofresh-mcp/issues/34)) ([2b0e3a3](https://github.com/chrischall/hellofresh-mcp/commit/2b0e3a3c42bed165056d39e6a98fd830661111ac))
+* **deps:** Bump @modelcontextprotocol/server from 2.4.0 to 2.5.0 in the production-dependencies group across 1 directory ([#36](https://github.com/chrischall/hellofresh-mcp/issues/36)) ([542e612](https://github.com/chrischall/hellofresh-mcp/commit/542e612e07b75a07faf2fc4a896205e221d9c6c6))
+
 ## [0.6.0](https://github.com/chrischall/hellofresh-mcp/compare/v0.5.2...v0.6.0) (2026-12-03)
 
 
