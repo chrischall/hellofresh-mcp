@@ -9,6 +9,8 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import {
   briefResult,
   briefViewParam,
+  briefWindowParams,
+  McpToolError,
   isBriefView,
   mapWithConcurrency,
   minifiedResult,
@@ -39,6 +41,7 @@ import {
   boxNumbering,
   boxNumbers,
   calculatorGate,
+  deliveriesInRange,
   deliveryBriefLine,
   byWeek,
   compactSelection,
@@ -241,13 +244,15 @@ export function registerReadTools(server: McpServer, deps: ToolDeps): void {
         'status (running, skipped, delivered), box size and, for running weeks, the box price — HelloFresh’s own ' +
         'checkout total (voucher, shipping and tax applied) plus the picked meals’ premium upcharge, or a labelled ' +
         'local estimate when that cannot be read. Answers "what HelloFresh boxes are coming?" — view "brief" gives ' +
-        'one line per week (no prices).',
+        'one line per week (no prices). start / end (YYYY-MM-DD, inclusive) keep only the weeks delivered in that range.',
       annotations: readOnly('HelloFresh: list deliveries'),
       _meta: foodMeta('whats-on', {
         canonical: true,
+        when: { start: 'start', end: 'end' },
         aliases: ['hellofresh', 'meal kit', 'meal delivery', 'dinner box', 'hellofresh box'],
       }),
       inputSchema: z.object({
+        ...briefWindowParams(),
         view: briefViewParam(
           ['compact', 'full'],
           'Here "compact" gives the week, dates, status, box size and the price; "full" adds every allowlisted ' +
@@ -257,14 +262,22 @@ export function registerReadTools(server: McpServer, deps: ToolDeps): void {
         next_box_number: nextBoxNumberParam,
       }),
     },
-    async ({ view, next_box_number }) => {
+    async ({ start, end, view, next_box_number }) => {
+      if (start && end && start > end) {
+        throw new McpToolError(`start ${start} is after end ${end}.`, { hint: 'Pass start on or before end (both inclusive).' });
+      }
       const account = await loadAccount(client);
-      const deliveries = ((await client.listDeliveries()).items ?? []).map(projectDelivery).sort(byWeek);
+      const listed = ((await client.listDeliveries()).items ?? []).map(projectDelivery).sort(byWeek);
+      const { deliveries, notes } = deliveriesInRange(listed, start, end, todayIso({ now: new Date(now()) }));
       if (isBriefView(view)) {
-        return briefResult(deliveries.map(deliveryBriefLine), { whoWrote: 'Week ids and statuses come from HelloFresh.' });
+        return briefResult(deliveries.map(deliveryBriefLine), {
+          header: notes,
+          whoWrote: 'Week ids and statuses come from HelloFresh.',
+        });
       }
       const numbering = boxNumbering(account.subscription, next_box_number);
-      const numbers = boxNumbers(deliveries, numbering.next);
+      // Numbered over every listed week: a range must not renumber the boxes.
+      const numbers = boxNumbers(listed, numbering.next);
       const full = view === 'full';
       const running = deliveries.filter((d): d is ProjectedDelivery & { week: string } => d.status === 'running' && !!d.week);
       const gate = calculatorGate();
@@ -283,6 +296,7 @@ export function registerReadTools(server: McpServer, deps: ToolDeps): void {
           const price = d.week ? priced.get(d.week) : undefined;
           return price ? { ...base, price } : base;
         }),
+        ...(notes.length > 0 ? { rangeNotes: notes } : {}),
         ...(priced.size > 0
           ? {
               priceNote:

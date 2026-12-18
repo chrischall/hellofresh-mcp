@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { expectMintHintContract, mintHintReport } from '@chrischall/mcp-utils/test';
+import { expectCanonicalReadContract, expectMintHintContract, mintHintReport } from '@chrischall/mcp-utils/test';
 import { registeredTools } from './helpers.js';
 
 /** The intent every tool declares (hf_healthcheck joins no group). */
@@ -66,11 +66,16 @@ describe('context-group hints', () => {
     expect(view.enum).toContain('brief');
   });
 
-  it('nothing is listable per person, and no read takes a date range', async () => {
+  it('every canonical read records whether it takes a date range', async () => {
+    // Each delivery week has one delivery date, so the read is RANGED on it.
+    expectCanonicalReadContract(await registeredTools(), { hf_list_deliveries: 'ranged' });
+  });
+
+  it('nothing is listable per person, and only hf_list_deliveries takes a date range', async () => {
     for (const t of await registeredTools()) {
       const mint = t._meta?.mint as Record<string, unknown> | undefined;
       expect(mint?.subject, t.name).toBeUndefined();
-      expect(mint?.when, t.name).toBeUndefined();
+      expect(mint?.when, t.name).toEqual(t.name === 'hf_list_deliveries' ? { start: 'start', end: 'end' } : undefined);
     }
   });
 });

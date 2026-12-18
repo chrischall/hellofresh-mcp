@@ -113,7 +113,7 @@
     },
     {
       "name": "hf_list_deliveries",
-      "description": "List upcoming delivery weeks: dates, cutoff, status, box size and each running week's box price — HelloFresh's checkout total plus premiums, or a labelled estimate (brief view: one line per week)."
+      "description": "List upcoming delivery weeks: dates, cutoff, status, box size and each running week's box price — HelloFresh's checkout total plus premiums, or a labelled estimate (brief view: one line per week; optional start / end dates, inclusive)."
     },
     {
       "name": "hf_get_delivery",
