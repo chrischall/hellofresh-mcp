@@ -356,6 +356,83 @@ describe('hf_list_deliveries', () => {
     expectDollars(w49.price);
     expect(text).not.toMatch(/Example St|ORDER-SYNTHETIC|tracking/);
   });
+
+  describe('a date range (start / end, inclusive, on the delivery date)', () => {
+    const L46 = '2026-W46 — 2026-11-09 — delivered, 2×6, cutoff 11-04';
+    const L49 = '2026-W49 — 2026-11-30 — running, 2×6, cutoff 11-25';
+    const L50 = '2026-W50 — 2026-12-07 — skipped, 2×2, cutoff 12-02';
+    const ranged = async (args: Record<string, unknown>, routes: Route[] = []) =>
+      briefData((await call('hf_list_deliveries', { view: 'brief', ...args }, routes)).text);
+
+    it('keeps the weeks delivered in the range and leaves the others out', async () => {
+      expect(await ranged({ start: '2026-11-27', end: '2026-12-03' })).toEqual([L49]);
+      expect(await ranged({ start: '2026-12-01', end: '2026-12-06' })).toEqual(['-- none']);
+    });
+
+    it('both ends are inclusive, and either may be left open', async () => {
+      expect(await ranged({ start: '2026-11-30', end: '2026-12-07' })).toEqual([L49, L50]);
+      expect(await ranged({ start: '2026-11-30', end: '2026-11-30' })).toEqual([L49]);
+      expect(await ranged({ start: '2026-12-01' })).toEqual([L50]);
+      expect(await ranged({ end: '2026-11-30' })).toEqual([L46, L49]);
+    });
+
+    it('filters on the date the line prints, whatever the offset HelloFresh wrote', async () => {
+      const late = { ...W49, deliveryDate: '2026-11-30T23:30:00-08:00' };
+      expect(await ranged({ start: '2026-11-30', end: '2026-11-30' }, [[/deliveries$/, { items: [late] }]])).toEqual([L49]);
+      expect(await ranged({ start: '2026-12-01', end: '2026-12-01' }, [[/deliveries$/, { items: [late] }]])).toEqual(['-- none']);
+    });
+
+    it('a range past the weeks HelloFresh lists says so instead of a bare "none"', async () => {
+      expect(await ranged({ start: '2027-02-01', end: '2027-02-07' })).toEqual([
+        '-- HelloFresh lists no week after 2026-12-07 yet, so later days in this range are unknown',
+        '-- none',
+      ]);
+      // The same ISO week as the last listed box is covered.
+      expect(await ranged({ start: '2026-12-07', end: '2026-12-13' })).toEqual([L50]);
+    });
+
+    it('past days before the first listed week are called out; a future gap is not', async () => {
+      const upcoming: Route = [/deliveries$/, { items: [W49] }];
+      const note = '-- HelloFresh lists no week before 2026-11-30, so earlier past boxes in this range are not shown';
+      expect(await ranged({ start: '2026-11-16', end: '2026-11-22' }, [upcoming])).toEqual([note, '-- none']);
+      expect(await ranged({ end: '2026-11-22' }, [upcoming])).toEqual([note, '-- none']);
+      // NOW is 2026-11-26: from today on, an unlisted day has no box.
+      expect(await ranged({ start: '2026-11-26', end: '2026-11-29' }, [upcoming])).toEqual(['-- none']);
+    });
+
+    it('counts weeks with no delivery date in one note', async () => {
+      const range = { start: '2026-11-30', end: '2026-11-30' };
+      const undated = (n: number): Route => [/deliveries$/, { items: [W49, ...Array.from({ length: n }, (_, i) => ({ id: `2026-W5${i + 1}` }))] }];
+      expect(await ranged(range, [undated(1)])).toEqual(['-- 1 week with no delivery date left out of this range', L49]);
+      expect(await ranged(range, [undated(2)])).toEqual(['-- 2 weeks with no delivery date left out of this range', L49]);
+      expect(await ranged(range, [[/deliveries$/, { items: [{ id: '2026-W51' }] }]])).toEqual([
+        '-- 1 week with no delivery date left out of this range',
+        '-- none',
+      ]);
+      expect(await ranged({}, [undated(1)])).toEqual([L49, '2026-W51 — no date — unknown']);
+      expect(await ranged(range, [[/deliveries$/, { items: [] }]])).toEqual(['-- none']);
+    });
+
+    it('compact: only the weeks in range are listed and priced, box numbers still count every running week', async () => {
+      const W51 = { ...W49, id: '2026-W51', deliveryDate: '2026-12-14T00:00:00-05:00' };
+      const { result, urls } = await call('hf_list_deliveries', { start: '2026-12-14', end: '2026-12-27' }, [
+        [/deliveries$/, { items: [W49, W50, W51] }],
+      ]);
+      const out = parseToolResult<Any>(result);
+      expect(out.deliveries.map((d: Any) => [d.week, d.price.boxNumber])).toEqual([['2026-W51', 3]]);
+      expect(paths(urls).filter((p) => p.endsWith('/menu'))).toHaveLength(1);
+      expect(out.rangeNotes).toEqual(['HelloFresh lists no week after 2026-12-14 yet, so later days in this range are unknown']);
+      expect(parseToolResult<Any>((await call('hf_list_deliveries')).result)).not.toHaveProperty('rangeNotes');
+    });
+
+    it('refuses a start after the end, and a malformed date', async () => {
+      const reversed = await call('hf_list_deliveries', { start: '2026-12-07', end: '2026-11-30' });
+      expect(reversed.result.isError).toBe(true);
+      expect(reversed.text).toMatch(/start 2026-12-07 is after end 2026-11-30/);
+      expect(reversed.urls).toEqual([]);
+      expect((await call('hf_list_deliveries', { start: 'tomorrow' })).result.isError).toBe(true);
+    });
+  });
 });
 
 describe('calculatorGate: one tool call’s calculator attempts', () => {

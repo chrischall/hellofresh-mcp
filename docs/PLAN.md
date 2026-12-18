@@ -31,7 +31,8 @@ read the sections named in your task.
 - Results `minifiedResult`; reads take `view: compact|full` (default compact). Subscription/delivery
   records are projected to an allowlist — never return address/email/payment/name fields.
 - Hints (`_meta.mint`): domain `food` on every tool except `hf_healthcheck`. `hf_list_deliveries` is the
-  canonical `whats-on` read with `view: 'brief'` (one line per week: `2026-W49 — 2026-11-30 — running, 2×6, cutoff 11-25`).
+  canonical `whats-on` read with `view: 'brief'` (one line per week: `2026-W49 — 2026-11-30 — running, 2×6, cutoff 11-25`)
+  and an optional inclusive `start` / `end` range on the delivery date, applied in the tool (the upcoming list has no documented date filter).
 - Hosting: `mint.yaml` with no `perUserChild` auth fields (bridge-based), `state.dataDir: true`
   (reason: fetchproxy identity under `$HOME/.fetchproxy/identity/hellofresh-mcp.json`; without it every
   cold start re-prompts pairing), comment noting bridge registration (`bridge: true`, `bridgePortEnv: HELLOFRESH_WS_PORT`

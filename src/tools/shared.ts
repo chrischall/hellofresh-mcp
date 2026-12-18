@@ -4,7 +4,7 @@
 // box-number helpers, and the brief line.
 
 import { z } from 'zod';
-import { McpToolError, briefLine, errorStatusOf, currentCallSignal, messageOf, viewParam, type View } from '@chrischall/mcp-utils';
+import { McpToolError, briefLine, errorStatusOf, currentCallSignal, inBriefWindow, messageOf, viewParam, type View } from '@chrischall/mcp-utils';
 import type { BoxPrice, HelloFreshClient } from '../client.js';
 import {
   estimateBoxTotal,
@@ -21,7 +21,7 @@ import {
 } from '../normalize.js';
 import { HelloFreshBridgeError } from '../session.js';
 import type { RawDeliveryMenu, RawSubscription } from '../types.js';
-import { WEEK_PATTERN } from '../weeks.js';
+import { WEEK_PATTERN, isoWeekOf } from '../weeks.js';
 
 // ---- parameters -----------------------------------------------------------------
 
@@ -478,6 +478,37 @@ export type CalculatorGate = ReturnType<typeof calculatorGate>;
 
 /** `YYYY-MM-DD` of an ISO timestamp as HelloFresh wrote it (its own offset), or undefined. */
 export const dateOf = (iso: string | undefined) => iso?.slice(0, 10);
+
+/**
+ * The deliveries whose delivery date falls in the inclusive `start`–`end` days,
+ * and notes on what the range cannot show. HelloFresh's upcoming list has no
+ * documented date filter or paging (docs/HELLOFRESH-API.md), so the range is applied here — on the
+ * same date the brief line prints — and days the list does not reach are named
+ * rather than read as "no box". With neither end given, nothing changes.
+ */
+export function deliveriesInRange(
+  deliveries: readonly ProjectedDelivery[],
+  start: string | undefined,
+  end: string | undefined,
+  today: string,
+): { deliveries: ProjectedDelivery[]; notes: string[] } {
+  const from = start ?? end;
+  if (from === undefined) return { deliveries: [...deliveries], notes: [] };
+  const notes: string[] = [];
+  const dates = deliveries.flatMap((d) => dateOf(d.deliveryDate) ?? []).sort();
+  const first = dates[0];
+  const last = dates.at(-1);
+  // One box a week at most, so the first and last listed ISO weeks are fully covered.
+  if (first && from < today && isoWeekOf(from) < isoWeekOf(first)) {
+    notes.push(`HelloFresh lists no week before ${first}, so earlier past boxes in this range are not shown`);
+  }
+  if (last && end && isoWeekOf(end) > isoWeekOf(last)) {
+    notes.push(`HelloFresh lists no week after ${last} yet, so later days in this range are unknown`);
+  }
+  const undated = deliveries.length - dates.length;
+  if (undated > 0) notes.push(`${undated} week${undated === 1 ? '' : 's'} with no delivery date left out of this range`);
+  return { deliveries: deliveries.filter((d) => inBriefWindow(dateOf(d.deliveryDate), start, end)), notes };
+}
 
 /**
  * One delivery as one brief line (the shared `briefLine`, ≤ 120 chars):

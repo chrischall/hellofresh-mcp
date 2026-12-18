@@ -82,6 +82,10 @@ means the browser may be signed out: same remedy.
 - `hf_list_deliveries` — the next ~7 weeks: week (`2026-W49`), delivery date,
   cutoff, status (`running`, `skipped`, `delivered`), box size and each running
   week's box `price`. `view: "brief"` = one line per week. Start here.
+  `start` / `end` (`YYYY-MM-DD`, both inclusive) keep only the weeks whose
+  DELIVERY date is in the range (not the cutoff, which can fall the week
+  before). HelloFresh lists only about 7 weeks: a range beyond them, and a week
+  with no date, is named in a note (`rangeNotes` outside brief).
 - `hf_get_delivery` `{week}` — one week in detail: current picks, allowed actions,
   the other delivery days offered that week (`oneOffDaySlots`), the box `price`,
   and once the box is labelled its `tracking` (carrier, code, live `status` /

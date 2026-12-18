@@ -159,7 +159,7 @@ Read tools take `view: compact | full` (default `compact`). A box `price` with `
 | --- | --- |
 | `hf_healthcheck` | Check the ContextMint Bridge link, the HelloFresh session token and a subscriptions probe (status only). |
 | `hf_get_subscription` | The subscription: box size, price, preset, delivery slot and frequency, next delivery and cutoff, voucher. Never name, email, address or payment. |
-| `hf_list_deliveries` | Upcoming delivery weeks: dates, cutoff, status, box size and each running week's box price (HelloFresh's checkout total + premiums, or a labelled estimate). `view: "brief"` gives one line per week. |
+| `hf_list_deliveries` | Upcoming delivery weeks: dates, cutoff, status, box size and each running week's box price (HelloFresh's checkout total + premiums, or a labelled estimate). `view: "brief"` gives one line per week; `start` / `end` (`YYYY-MM-DD`, inclusive) keep only the weeks delivered in that range. |
 | `hf_get_delivery` | One delivery week: dates, status, box size, current meal picks, allowed actions, alternative days, the box price (HelloFresh's checkout total + premiums, or a labelled estimate) and, once the box is labelled, its carrier tracking — carrier, tracking code, live status (e.g. `delayed` / `shortage`) and, in `view: "full"`, the status history. |
 | `hf_get_menu` | A week's menu at its box size, with `seafood_only`, `kid_friendly`, `max_minutes`, `max_premium_per_serving` and `selected_only` filters and protein swaps. |
 | `hf_list_box_sizes` | The box sizes (meals × people) the subscription can switch to, the current one marked. |
