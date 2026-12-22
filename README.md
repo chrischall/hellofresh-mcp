@@ -59,7 +59,7 @@ Install the `.mcpb` bundle from the [latest release](https://github.com/chrischa
 
 ## Setup: sign in and pair (once)
 
-1. Install ContextMint Bridge: from the Chrome Web Store or, for Safari, the App Store (both list it as ContextMint Bridge), or load the Chrome zip from its [releases](https://github.com/nullnet-app/contextmint-bridge/releases) unpacked.
+1. Install ContextMint Bridge. Its Chrome Web Store and App Store listings (both as ContextMint Bridge) aren't public yet, so load the Chrome zip from its [releases](https://github.com/nullnet-app/contextmint-bridge/releases) unpacked; for Safari, follow the bridge repo's README.
 2. In that browser, sign in at `https://www.hellofresh.com/` and leave a hellofresh.com tab open.
 3. Ask Claude to run `hf_healthcheck`. The first call answers with an 8-digit **pair code** (`NNNN-NNNN`).
 4. Open the ContextMint Bridge popup, check the code matches, and approve it. The trust persists across restarts in `~/.fetchproxy/identity/hellofresh-mcp.json`.
