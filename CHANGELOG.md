@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.7.1](https://github.com/chrischall/hellofresh-mcp/compare/v0.7.0...v0.7.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** bump @chrischall/mcp-utils to 3.17.1 ([#43](https://github.com/chrischall/hellofresh-mcp/issues/43)) ([cbe12ea](https://github.com/chrischall/hellofresh-mcp/commit/cbe12eafcbf12e04e291fb84dc6e32d0dd635da6))
+* **deps:** bump the MCP SDK to 2.6.0 ([#44](https://github.com/chrischall/hellofresh-mcp/issues/44)) ([289439b](https://github.com/chrischall/hellofresh-mcp/commit/289439bc144a757783d7c04fbfe6d3b5b8874674))
+
+
+### Documentation
+
+* **readme:** say the ContextMint Bridge store listings aren't public yet ([#41](https://github.com/chrischall/hellofresh-mcp/issues/41)) ([2e2799e](https://github.com/chrischall/hellofresh-mcp/commit/2e2799e75b8c7569a917af28cde98130acd5f948))
+
 ## [0.7.0](https://github.com/chrischall/hellofresh-mcp/compare/v0.6.0...v0.7.0) (2026-12-18)
 
 
